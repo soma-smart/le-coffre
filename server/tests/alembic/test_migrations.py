@@ -13,10 +13,11 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import sqlalchemy
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlmodel import SQLModel
 
 from alembic import command
@@ -1005,3 +1006,30 @@ def test_last_use_migration_takes_the_latest_use_among_the_accounts_tokens(alemb
     engine.dispose()
 
     assert "last_used_at" not in columns
+
+
+def test_given_a_failing_statement_the_migration_engine_keeps_its_bound_values_out_of_the_error(
+    alembic_config, monkeypatch
+):
+    """A failing data migration must not carry the e-mails or hashes it moves into the startup logs."""
+    built = []
+    real_engine_from_config = sqlalchemy.engine_from_config
+
+    def keep_the_engine(*args, **kwargs):
+        engine = real_engine_from_config(*args, **kwargs)
+        built.append(engine)
+        return engine
+
+    # env.py imports engine_from_config each time a command runs, so it picks this one up.
+    monkeypatch.setattr(sqlalchemy, "engine_from_config", keep_the_engine)
+    command.upgrade(alembic_config, "head")
+    (engine,) = built
+
+    token_hash = "f" * 64
+    with engine.connect() as connection, pytest.raises(SQLAlchemyError) as raised:
+        connection.execute(
+            text("SELECT * FROM no_such_table WHERE token_hash = :token_hash"), {"token_hash": token_hash}
+        )
+
+    assert "hidden" in str(raised.value)
+    assert token_hash not in str(raised.value)
