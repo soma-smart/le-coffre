@@ -641,6 +641,9 @@ export type GetPasswordListResponse = {
 
 /**
  * GetPasswordResponse
+ *
+ * The fields asked for, and only those. A field asked for and empty on the
+ * password is null, never left out.
  */
 export type GetPasswordResponse = {
     /**
@@ -2380,6 +2383,8 @@ export type GetPasswordPasswordsPasswordIdGetData = {
     query?: {
         /**
          * Fields
+         *
+         * Comma-separated fields to return, among password, login, name, url. Defaults to password alone. Anything else answers 422.
          */
         fields?: string | null;
     };
