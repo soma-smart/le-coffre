@@ -62,6 +62,23 @@ def test_given_a_bound_at_the_edge_of_the_calendar_when_filtering_then_it_exclud
     assert len(repository.list_events_by_actor(actor_id, **bounds)) == 1
 
 
+def test_given_a_stored_event_when_listing_then_its_date_carries_utc(repository):
+    """Without its offset, the front reads a stored UTC date as local time: an hour or two off."""
+    password_id, actor_id = uuid4(), uuid4()
+    _append(repository, password_id, datetime(2026, 1, 1, 14, 0, tzinfo=PARIS_SUMMER), actor_id)
+
+    listings = [
+        repository.list_events(password_id),
+        repository.list_events_bulk([password_id]),
+        repository.list_events_by_actor(actor_id),
+    ]
+
+    for (event,) in listings:
+        occurred_on = datetime.fromisoformat(event["occurred_on"])
+        assert occurred_on.utcoffset() == timedelta(0)
+        assert occurred_on == datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
 def test_given_no_timestamp_when_creating_an_event_then_it_is_dated_in_utc():
     event = PasswordAccessedEvent(
         password_id=uuid4(), password_name="deploy-key", accessed_by_principal_id=uuid4(), credential_id=None

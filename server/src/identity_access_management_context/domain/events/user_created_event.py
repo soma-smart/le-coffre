@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from shared_kernel.domain.entities import DomainEvent
@@ -17,7 +17,7 @@ class UserCreatedEvent(DomainEvent):
     ):
         super().__init__(
             event_id=event_id or uuid4(),
-            occurred_on=occurred_on or datetime.now(),
+            occurred_on=occurred_on or datetime.now(UTC),
             priority=EventPriority.HIGH,
         )
         self.user_id = user_id

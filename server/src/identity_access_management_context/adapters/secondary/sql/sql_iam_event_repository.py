@@ -8,7 +8,7 @@ from identity_access_management_context.adapters.secondary.sql.model.iam_event i
     IamEventTable,
 )
 from shared_kernel.adapters.secondary.sql.sql_base_repository import SQLBaseRepository
-from shared_kernel.utils import to_naive_utc
+from shared_kernel.utils import as_utc, naive_utc_bound, to_naive_utc
 
 
 class GroupHistoryEventType(Enum):
@@ -75,10 +75,10 @@ class SqlIamEventRepository(SQLBaseRepository):
         query = select(IamEventTable).where(IamEventTable.event_type.in_(allowed_types))  # type: ignore[attr-defined]
 
         if start_date:
-            query = query.where(IamEventTable.occurred_on >= start_date)
+            query = query.where(IamEventTable.occurred_on >= naive_utc_bound(start_date))
 
         if end_date:
-            query = query.where(IamEventTable.occurred_on <= end_date)
+            query = query.where(IamEventTable.occurred_on <= naive_utc_bound(end_date))
 
         query = query.order_by(IamEventTable.occurred_on.desc())  # type: ignore[attr-defined]
 
@@ -90,7 +90,7 @@ class SqlIamEventRepository(SQLBaseRepository):
             {
                 "event_id": str(event.event_id),
                 "event_type": event.event_type,
-                "occurred_on": event.occurred_on.isoformat(),
+                "occurred_on": as_utc(event.occurred_on).isoformat(),
                 "actor_principal_id": str(event.actor_principal_id),
                 "event_data": event.event_data,
             }
