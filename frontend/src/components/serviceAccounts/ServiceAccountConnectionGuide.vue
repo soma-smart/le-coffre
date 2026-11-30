@@ -16,6 +16,9 @@ const expanded = ref(false)
 const TOKEN_VARIABLE = 'LECOFFRE_TOKEN'
 const SECRET_ID_VARIABLE = 'LECOFFRE_SECRET_ID'
 const SECRET_VARIABLE = 'LECOFFRE_SECRET'
+const LOGIN_VARIABLE = 'LECOFFRE_LOGIN'
+const ENTRY_VARIABLE = 'LECOFFRE_ENTRY'
+const READ_FIELDS = 'password,login'
 // Sends the same "Authorization: Bearer" header as -H would, but curl blanks its
 // copy of the argument: `ps` on a shared runner cannot read the token.
 const CURL = `curl -fsS --oauth2-bearer "$${TOKEN_VARIABLE}"`
@@ -35,7 +38,12 @@ const commands = [
   {
     id: 'read',
     labelKey: 'components.serviceAccountConnectionGuide.readSecretLabel',
-    text: `${SECRET_VARIABLE}="$(${CURL} ${shellQuoted(`${apiUrl}/passwords/`)}"$${SECRET_ID_VARIABLE}" | jq -er .password)"`,
+    text: [
+      `${ENTRY_VARIABLE}="$(${CURL} ${shellQuoted(`${apiUrl}/passwords/`)}"$${SECRET_ID_VARIABLE}"${shellQuoted(`?fields=${READ_FIELDS}`)})"`,
+      // printf is a shell builtin: the answer never shows in `ps`.
+      `${LOGIN_VARIABLE}="$(printf '%s' "$${ENTRY_VARIABLE}" | jq -r '.login // empty')"`,
+      `${SECRET_VARIABLE}="$(printf '%s' "$${ENTRY_VARIABLE}" | jq -er .password)"`,
+    ].join('\n'),
     answerKey: 'components.serviceAccountConnectionGuide.readSecretAnswer',
   },
 ]
@@ -91,7 +99,7 @@ async function copy(command: string) {
         </i18n-t>
         <div class="flex gap-2 items-stretch">
           <code
-            class="overflow-x-auto grow p-2 whitespace-nowrap rounded border border-surface"
+            class="overflow-x-auto grow p-2 whitespace-pre rounded border border-surface"
             style="background-color: var(--p-content-background)"
             :data-testid="`command-${command.id}`"
             >{{ command.text }}</code
@@ -115,8 +123,23 @@ async function copy(command: string) {
           <template #secretVariable>
             <code>{{ SECRET_VARIABLE }}</code>
           </template>
+          <template #loginVariable>
+            <code>{{ LOGIN_VARIABLE }}</code>
+          </template>
         </i18n-t>
       </div>
+
+      <i18n-t
+        keypath="components.serviceAccountConnectionGuide.fieldsHint"
+        tag="p"
+        scope="global"
+        class="text-muted-color"
+        data-testid="fields-hint"
+      >
+        <template #fieldsParameter>
+          <code>fields</code>
+        </template>
+      </i18n-t>
 
       <div>
         <p class="mb-1">{{ t('components.serviceAccountConnectionGuide.statusTitle') }}</p>

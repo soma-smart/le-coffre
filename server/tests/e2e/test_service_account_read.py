@@ -1,5 +1,6 @@
 """A service account reads its group's secrets with its Bearer token, and nothing else."""
 
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -9,6 +10,8 @@ from fastapi.routing import APIRoute
 
 from main import app
 from password_management_context.adapters.primary.fastapi.app_dependencies import get_time_gateway
+from password_management_context.adapters.primary.fastapi.routes.password_get_routes import GetPasswordResponse
+from password_management_context.domain.value_objects import PasswordField
 from tests.shared_kernel.fakes import FakeTimeGateway
 
 SERVICE_ACCOUNTS = "/api/iam/service-accounts"
@@ -38,8 +41,8 @@ def bearer_client(unauthenticated_client, service_account):
     return unauthenticated_client
 
 
-def _create_password(client, group_id: str, name: str = "deploy-key") -> str:
-    response = client.post("/api/passwords", json={"name": name, "password": SECRET, "group_id": group_id})
+def _create_password(client, group_id: str, name: str = "deploy-key", **fields) -> str:
+    response = client.post("/api/passwords", json={"name": name, "password": SECRET, "group_id": group_id, **fields})
     assert response.status_code == 201, response.text
     return response.json()["id"]
 
@@ -182,6 +185,206 @@ def test_given_a_read_when_listing_the_secret_history_then_the_service_account_i
     (accessed,) = [event for event in events if event["event_type"] == "PasswordAccessedEvent"]
     assert accessed["actor_principal_id"] == service_account["id"]
     assert accessed["actor"] == {"kind": "service_account", "display_name": "nightly-deploy"}
+
+
+# ── Choosing the fields ──────────────────────────────────────────────
+
+LOGIN = "ci-deployer"
+
+
+def _read(client, password_id: str, fields: str):
+    return client.get(f"/api/passwords/{password_id}", params={"fields": fields})
+
+
+def test_every_field_a_reader_may_ask_for_has_its_place_in_the_answer():
+    """Pydantic drops an unknown key: a field missing here would vanish from every answer, silently."""
+    assert set(GetPasswordResponse.model_fields) == {field.value for field in PasswordField}
+
+
+def test_given_password_and_login_asked_for_when_reading_then_both_are_returned(
+    authenticated_admin_client, bearer_client, deployments_group_id
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+
+    response = _read(bearer_client, password_id, "password,login")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"password": SECRET, "login": LOGIN}
+
+
+def test_given_every_field_asked_for_when_reading_then_an_empty_one_is_null_not_left_out(
+    authenticated_admin_client, bearer_client, deployments_group_id
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id)
+
+    response = _read(bearer_client, password_id, "password,login,name,url")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"password": SECRET, "login": None, "name": "deploy-key", "url": None}
+
+
+def test_given_a_field_asked_for_twice_when_reading_then_it_is_returned_once(
+    authenticated_admin_client, bearer_client, deployments_group_id
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+
+    assert _read(bearer_client, password_id, "login,login").json() == {"login": LOGIN}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("folder", id="not-allowed"),
+        pytest.param("[password,login]", id="brackets"),
+        pytest.param("password,,login", id="empty-item"),
+        pytest.param("password,", id="trailing-comma"),
+        pytest.param("password, login", id="space"),
+        pytest.param("PASSWORD", id="upper-case"),
+        pytest.param("password\n", id="trailing-newline"),
+    ],
+)
+def test_given_malformed_fields_when_reading_then_it_answers_422_and_reads_nothing(
+    authenticated_admin_client, bearer_client, deployments_group_id, fields
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+
+    response = _read(bearer_client, password_id, fields)
+
+    assert response.status_code == 422
+    assert SECRET not in response.text and LOGIN not in response.text
+    events = authenticated_admin_client.get(f"/api/passwords/{password_id}/events").json()["events"]
+    assert not [event for event in events if event["event_type"] == "PasswordAccessedEvent"]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param([("fields", "bogus"), ("fields", "login")], id="unchecked-first"),
+        pytest.param([("fields", "password"), ("fields", "login")], id="password-dropped"),
+    ],
+)
+def test_given_fields_given_twice_when_reading_then_it_answers_422_and_reads_nothing(
+    authenticated_admin_client, bearer_client, deployments_group_id, params
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+
+    response = bearer_client.get(f"/api/passwords/{password_id}", params=params)
+
+    assert response.status_code == 422
+    assert SECRET not in response.text and LOGIN not in response.text
+    events = authenticated_admin_client.get(f"/api/passwords/{password_id}/events").json()["events"]
+    assert not [event for event in events if event["event_type"] == "PasswordAccessedEvent"]
+
+
+def test_given_a_secret_outside_its_scope_when_asking_for_its_login_then_it_looks_like_it_does_not_exist(
+    authenticated_admin_client, bearer_client, admin_personal_group_id
+):
+    out_of_scope_id = _create_password(authenticated_admin_client, admin_personal_group_id, login=LOGIN)
+
+    out_of_scope = _read(bearer_client, out_of_scope_id, "login,name")
+    nonexistent = _read(bearer_client, str(uuid4()), "login,name")
+
+    assert out_of_scope.status_code == nonexistent.status_code == 404
+    assert out_of_scope.json() == nonexistent.json() == {"detail": "Password not found"}
+
+
+def test_given_a_share_that_expired_when_asking_for_its_login_then_it_is_refused(
+    authenticated_admin_client, bearer_client, deployments_group_id, admin_personal_group_id
+):
+    password_id = _create_password(authenticated_admin_client, admin_personal_group_id, login=LOGIN)
+    in_one_hour = datetime.now(UTC) + timedelta(hours=1)
+    share = authenticated_admin_client.post(
+        f"/api/passwords/{password_id}/share",
+        json={"group_id": deployments_group_id, "expires_at": in_one_hour.isoformat()},
+    )
+    assert share.status_code in (200, 201), share.text
+    assert _read(bearer_client, password_id, "login").json() == {"login": LOGIN}
+
+    app.dependency_overrides[get_time_gateway] = lambda: FakeTimeGateway(in_one_hour + timedelta(minutes=1))
+    try:
+        response = _read(bearer_client, password_id, "login")
+    finally:
+        app.dependency_overrides.pop(get_time_gateway)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Password not found"}
+
+
+def test_given_a_locked_vault_when_reading_without_the_password_then_it_still_answers(
+    authenticated_admin_client, bearer_client, deployments_group_id
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+    assert authenticated_admin_client.post("/api/vault/lock").status_code == 200
+
+    without_password = _read(bearer_client, password_id, "login,name")
+    with_password = _read(bearer_client, password_id, "password,login")
+
+    assert without_password.status_code == 200, without_password.text
+    assert without_password.json() == {"login": LOGIN, "name": "deploy-key"}
+    assert with_password.status_code == 503
+
+
+def test_given_a_locked_vault_when_asking_for_the_login_of_a_secret_outside_its_scope_then_existence_is_still_hidden(
+    authenticated_admin_client, bearer_client, admin_personal_group_id
+):
+    out_of_scope_id = _create_password(authenticated_admin_client, admin_personal_group_id, login=LOGIN)
+    assert authenticated_admin_client.post("/api/vault/lock").status_code == 200
+
+    response = _read(bearer_client, out_of_scope_id, "login")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Password not found"}
+
+
+def test_given_a_revoked_account_when_asking_for_the_login_then_it_is_refused(
+    authenticated_admin_client, bearer_client, service_account, deployments_group_id
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+    assert authenticated_admin_client.delete(f"{SERVICE_ACCOUNTS}/{service_account['id']}").status_code in (200, 204)
+
+    response = _read(bearer_client, password_id, "login")
+
+    assert response.status_code == 401
+    assert LOGIN not in response.text
+
+
+def test_given_the_login_alone_read_when_listing_the_secret_history_then_it_is_recorded_as_an_access(
+    authenticated_admin_client, bearer_client, service_account, deployments_group_id
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+
+    assert _read(bearer_client, password_id, "login").status_code == 200
+
+    events = authenticated_admin_client.get(f"/api/passwords/{password_id}/events").json()["events"]
+    (accessed,) = [event for event in events if event["event_type"] == "PasswordAccessedEvent"]
+    assert accessed["actor"] == {"kind": "service_account", "display_name": "nightly-deploy"}
+
+
+def test_given_a_human_session_when_asking_for_fields_then_they_are_returned_too(
+    authenticated_admin_client, deployments_group_id
+):
+    password_id = _create_password(
+        authenticated_admin_client, deployments_group_id, login=LOGIN, url="https://deploy.example.com"
+    )
+
+    response = _read(authenticated_admin_client, password_id, "login,url")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"login": LOGIN, "url": "https://deploy.example.com"}
+
+
+def test_given_a_read_with_fields_when_it_is_logged_then_no_value_shows(
+    authenticated_admin_client, bearer_client, deployments_group_id, caplog
+):
+    password_id = _create_password(authenticated_admin_client, deployments_group_id, login=LOGIN)
+
+    with caplog.at_level(logging.DEBUG):
+        assert _read(bearer_client, password_id, "password,login").status_code == 200
+
+    assert "Password accessed" in caplog.text, "nothing was captured: the check below would prove nothing"
+    assert SECRET not in caplog.text
+    assert LOGIN not in caplog.text
 
 
 # ── Refused tokens ───────────────────────────────────────────────────

@@ -485,6 +485,9 @@ export const deletePasswordPasswordsPasswordIdDelete = <ThrowOnError extends boo
  *
  * A service account reads what its group can read, shares included until they
  * expire. This is the only password route it may call.
+ *
+ * - **fields**: what to return, `password` alone by default. Without
+ * `password`, nothing is decrypted, so a locked vault still answers.
  */
 export const getPasswordPasswordsPasswordIdGet = <ThrowOnError extends boolean = false>(options: Options<GetPasswordPasswordsPasswordIdGetData, ThrowOnError>): RequestResult<GetPasswordPasswordsPasswordIdGetResponses, GetPasswordPasswordsPasswordIdGetErrors, ThrowOnError> => (options.client ?? client).get<GetPasswordPasswordsPasswordIdGetResponses, GetPasswordPasswordsPasswordIdGetErrors, ThrowOnError>({
     security: [{

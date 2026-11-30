@@ -53,8 +53,9 @@ export class BackendPasswordRepository implements PasswordRepository {
       path: { password_id: passwordId },
     })
     this.throwIfError(response.error, response.response?.status, passwordId)
-    if (!response.data) throw new PasswordNotFoundError(passwordId)
-    return response.data.password
+    const password = response.data?.password
+    if (typeof password !== 'string') throw new PasswordNotFoundError(passwordId)
+    return password
   }
 
   async create(input: CreatePasswordInput): Promise<string> {

@@ -646,7 +646,19 @@ export type GetPasswordResponse = {
     /**
      * Password
      */
-    password: string;
+    password?: string | null;
+    /**
+     * Login
+     */
+    login?: string | null;
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Url
+     */
+    url?: string | null;
 };
 
 /**
@@ -2365,7 +2377,12 @@ export type GetPasswordPasswordsPasswordIdGetData = {
          */
         password_id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Fields
+         */
+        fields?: string | null;
+    };
     url: '/passwords/{password_id}';
 };
 
@@ -2383,7 +2400,7 @@ export type GetPasswordPasswordsPasswordIdGetErrors = {
      */
     422: HttpValidationError;
     /**
-     * Vault is locked: an operator must unlock it, retrying will not help until then
+     * Vault is locked and the password was asked for: an operator must unlock it, retrying will not help until then
      */
     503: unknown;
 };

@@ -35,7 +35,7 @@ describe('ServiceAccountConnectionGuide', () => {
     expect(wrapper.find('[data-testid="command-whoami"]').exists()).toBe(true)
   })
 
-  it('checks the connection, then reads a secret by its id, with the token from the environment', async () => {
+  it('checks the connection, then reads a secret and its login by its id, with the token from the environment', async () => {
     const wrapper = await openGuide()
 
     // --oauth2-bearer rather than -H: curl then hides the token from `ps`.
@@ -43,7 +43,11 @@ describe('ServiceAccountConnectionGuide', () => {
       `curl -fsS --oauth2-bearer "$LECOFFRE_TOKEN" '${API}/iam/service-accounts/me'`,
     )
     expect(wrapper.find('[data-testid="command-read"]').text()).toBe(
-      `LECOFFRE_SECRET="$(curl -fsS --oauth2-bearer "$LECOFFRE_TOKEN" '${API}/passwords/'"$LECOFFRE_SECRET_ID" | jq -er .password)"`,
+      [
+        `LECOFFRE_ENTRY="$(curl -fsS --oauth2-bearer "$LECOFFRE_TOKEN" '${API}/passwords/'"$LECOFFRE_SECRET_ID"'?fields=password,login')"`,
+        `LECOFFRE_LOGIN="$(printf '%s' "$LECOFFRE_ENTRY" | jq -r '.login // empty')"`,
+        `LECOFFRE_SECRET="$(printf '%s' "$LECOFFRE_ENTRY" | jq -er .password)"`,
+      ].join('\n'),
     )
     expect(wrapper.find('[data-testid="label-read"]').text()).toContain('LECOFFRE_SECRET_ID')
   })
@@ -53,7 +57,15 @@ describe('ServiceAccountConnectionGuide', () => {
     const answer = wrapper.find('[data-testid="answer-read"]').text()
 
     expect(answer).toContain('LECOFFRE_SECRET')
-    expect(answer).toContain('Never print it')
+    expect(answer).toContain('LECOFFRE_LOGIN')
+    expect(answer).toContain('Never print these variables')
+  })
+
+  it('names every field an automation may ask for', async () => {
+    const wrapper = await openGuide()
+    const hint = wrapper.find('[data-testid="fields-hint"]').text()
+
+    for (const field of ['password', 'login', 'name', 'url']) expect(hint).toContain(field)
   })
 
   it('pastes the configured address as text, never as shell code', async () => {

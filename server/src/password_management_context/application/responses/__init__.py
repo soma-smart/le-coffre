@@ -21,12 +21,14 @@ from .one_time_link_responses import (
     OneTimeLinkAuditItemResponse,
     OneTimeLinkSummaryResponse,
 )
+from .password_fields_response import PasswordFieldsResponse
 from .password_metadata_response import PasswordMetadataResponse
 from .password_response import PasswordResponse
 
 __all__ = [
     "PasswordResponse",
     "PasswordMetadataResponse",
+    "PasswordFieldsResponse",
     "ListAccessResponse",
     "UserAccessResponse",
     "GroupAccessResponse",
