@@ -10,6 +10,10 @@ from identity_access_management_context.adapters.primary.fastapi.app_dependencie
 )
 from identity_access_management_context.application.commands import GetServiceAccountMeCommand
 from identity_access_management_context.application.use_cases import GetServiceAccountMeUseCase
+from identity_access_management_context.domain.exceptions import (
+    GroupNotFoundException,
+    ServiceAccountNotFoundException,
+)
 from shared_kernel.adapters.primary.dependencies import get_current_service_account
 from shared_kernel.domain.entities import AuthenticatedPrincipal
 
@@ -55,6 +59,12 @@ def get_service_account_me(
             group_id=response.group_id,
             group_name=response.group_name,
         )
+    except (ServiceAccountNotFoundException, GroupNotFoundException) as e:
+        # Deleted between the token check and here: the token no longer
+        # opens anything, so it gets the same answer as any refused token.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token", headers={"WWW-Authenticate": "Bearer"}
+        ) from e
     except Exception as e:
         logger.exception("Unexpected error in get service account me")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Internal server error") from e

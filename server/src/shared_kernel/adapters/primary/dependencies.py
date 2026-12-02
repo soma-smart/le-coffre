@@ -209,14 +209,7 @@ def _authenticate(
 
     token = _read_bearer_token(request)
     if token is None:
-        # Logged, not audited: the web app lands here at the end of every session,
-        # once the browser drops the expired cookie, and an event per request would
-        # bury the real token failures. Same line as AuthenticateTokenUseCase.
-        logger.warning(
-            "Token authentication failed reason='%s' client_ip=%s",
-            TokenAuthenticationFailureReason.MISSING_TOKEN.value,
-            client_ip,
-        )
+        _log_missing_token(client_ip)
         raise HTTPException(status_code=401, detail="No authentication token provided", headers=_BEARER_CHALLENGE)
 
     try:
@@ -293,6 +286,18 @@ def _read_bearer_token(request: Request) -> str | None:
     return token if scheme.lower() == "bearer" else ""
 
 
+def _log_missing_token(client_ip: str) -> None:
+    # Logged, not audited: callers land here all the time, the web app at the end
+    # of every session once the browser drops the expired cookie, a misconfigured
+    # job on every run, and an event per request would bury the real token
+    # failures. Same line as AuthenticateTokenUseCase.
+    logger.warning(
+        "Token authentication failed reason='%s' client_ip=%s",
+        TokenAuthenticationFailureReason.MISSING_TOKEN.value,
+        client_ip,
+    )
+
+
 def get_current_service_account(
     request: Request,
     # Read from the raw header below, declared for the OpenAPI security scheme only:
@@ -305,12 +310,16 @@ def get_current_service_account(
 
     Never reads the cookie: a route depending on this is a machine-only route.
     Every failure gets the same 401, so probing cannot tell why a token was refused.
+    A missing header is logged, not audited, as in `_authenticate`.
     """
+    token = _read_bearer_token(request)
+    if token is None:
+        _log_missing_token(client_ip)
+        raise HTTPException(status_code=401, detail="Invalid token", headers=_BEARER_CHALLENGE)
+
     try:
         response = authenticate_token_usecase.execute(
-            AuthenticateTokenCommand(
-                token=_read_bearer_token(request), client_ip=client_ip, required_kind="service_account"
-            )
+            AuthenticateTokenCommand(token=token, client_ip=client_ip, required_kind="service_account")
         )
     except CredentialAuthenticationError as e:
         raise HTTPException(status_code=401, detail="Invalid token", headers=_BEARER_CHALLENGE) from e

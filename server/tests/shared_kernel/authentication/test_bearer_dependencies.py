@@ -149,13 +149,35 @@ def test_given_an_unusable_token_when_calling_a_machine_only_route_should_answer
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
+@pytest.mark.parametrize(
+    "authorization",
+    [
+        pytest.param("Bearer", id="empty"),
+        pytest.param("Bearer short", id="malformed"),
+        pytest.param(f"Basic {TokenCredential.generate().value}", id="wrong-scheme"),
+    ],
+)
 def test_given_a_refused_token_when_calling_should_record_the_failure_with_the_caller_ip(
-    client, admin_event_repository
+    client, admin_event_repository, authorization
 ):
-    client.get("/machine-only", headers={"Authorization": "Bearer short"})
+    """A header that is there is audited, even empty: only a missing one is not."""
+    client.get("/machine-only", headers={"Authorization": authorization})
 
     (event,) = admin_event_repository.events
     assert event["event_data"] == {"reason": "malformed_token", "client_ip": CLIENT_IP}
+
+
+def test_given_no_header_when_calling_a_machine_only_route_should_log_the_reason_without_an_audit_event(
+    client, admin_event_repository, caplog
+):
+    """Not audited: an anonymous client or a misconfigured job would write an event per request."""
+    with caplog.at_level(logging.WARNING, logger="shared_kernel.adapters.primary.dependencies"):
+        response = client.get("/machine-only")
+
+    assert response.status_code == 401
+    assert "reason='missing_token'" in caplog.text
+    assert CLIENT_IP in caplog.text
+    assert admin_event_repository.events == []
 
 
 def test_given_only_a_session_cookie_when_calling_a_machine_only_route_should_refuse(client):

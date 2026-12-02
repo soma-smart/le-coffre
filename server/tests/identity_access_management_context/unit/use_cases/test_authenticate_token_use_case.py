@@ -285,6 +285,28 @@ def test_given_a_refused_token_when_authenticating_then_the_failure_is_recorded_
     }
 
 
+@pytest.mark.parametrize(
+    ("dependency", "write"),
+    [("event_publisher", "publish"), ("admin_event_repository", "append_event")],
+)
+def test_given_recording_a_refusal_fails_when_authenticating_then_the_token_is_still_refused(
+    use_case, request, monkeypatch, caplog, dependency, write
+):
+    def fail(*_args, **_kwargs):
+        # As a database error does, with the statement's parameters.
+        raise RuntimeError("storage hiccup [parameters: ('203.0.113.7',)]")
+
+    monkeypatch.setattr(request.getfixturevalue(dependency), write, fail)
+
+    with pytest.raises(TokenAuthenticationError) as error:
+        use_case.execute(AuthenticateTokenCommand(token="x" * 43, client_ip="203.0.113.7"))
+
+    assert error.value.reason == "unknown_token"
+    assert "reason='unknown_token'" in caplog.text, "the reason must survive a failed audit write"
+    assert "Could not record a token authentication failure: RuntimeError" in caplog.text
+    assert "storage hiccup" not in caplog.text
+
+
 def test_given_an_accepted_token_when_authenticating_then_nothing_is_recorded(
     use_case, user, token_credential_record_repository, admin_event_repository, time_provider
 ):

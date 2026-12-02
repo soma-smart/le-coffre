@@ -72,14 +72,19 @@ class AuthenticateTokenUseCase(TracedUseCase):
             principal_id=error.principal_id,
         )
         logger.warning("Token authentication failed reason='%s' client_ip=%s", error.reason.value, client_ip)
-        self._event_publisher.publish(event)
-        self._admin_event_repository.append_event(
-            event_id=event.event_id,
-            event_type=event.event_type,
-            occurred_on=event.occurred_on,
-            actor_principal_id=None,
-            event_data=event.event_data,
-        )
+        # Best-effort: the request is refused either way, and a failing audit write
+        # must not turn that 401 into a 500.
+        try:
+            self._event_publisher.publish(event)
+            self._admin_event_repository.append_event(
+                event_id=event.event_id,
+                event_type=event.event_type,
+                occurred_on=event.occurred_on,
+                actor_principal_id=None,
+                event_data=event.event_data,
+            )
+        except Exception as recording_error:  # noqa: BLE001
+            logger.warning("Could not record a token authentication failure: %s", type(recording_error).__name__)
 
     def _authenticate(self, command: AuthenticateTokenCommand) -> AuthenticateTokenResponse:
         if command.token is None:
