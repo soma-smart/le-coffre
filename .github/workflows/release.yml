@@ -101,7 +101,7 @@ jobs:
           cache-to: type=registry,ref=${{ env.REGISTRY }}/le-coffre-frontend:buildcache,mode=max,ignore-error=true
 
       - name: Scan backend image (Grype)
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@v7.4.3
         id: grype-backend
         with:
           image: ${{ env.REGISTRY }}/le-coffre-backend:${{ steps.set_outputs.outputs.image_tag }}
@@ -121,7 +121,7 @@ jobs:
           fi
 
       - name: Scan frontend image (Grype)
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@v7.4.3
         id: grype-frontend
         with:
           image: ${{ env.REGISTRY }}/le-coffre-frontend:${{ steps.set_outputs.outputs.image_tag }}
@@ -142,14 +142,14 @@ jobs:
 
       - name: Upload backend scan results to GitHub Security
         if: always() && steps.grype-backend.outputs.sarif != ''
-        uses: github/codeql-action/upload-sarif@v4.39.3
+        uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: ${{ steps.grype-backend.outputs.sarif }}
           category: container-backend
 
       - name: Upload frontend scan results to GitHub Security
         if: always() && steps.grype-frontend.outputs.sarif != ''
-        uses: github/codeql-action/upload-sarif@v4.39.3
+        uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: ${{ steps.grype-frontend.outputs.sarif }}
           category: container-frontend
