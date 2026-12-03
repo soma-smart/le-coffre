@@ -51,7 +51,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Scan Docker image (Grype)
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@v7.4.3
         id: grype-scan
         with:
           image: localhost/le-coffre-${{ matrix.service.name }}:ci
