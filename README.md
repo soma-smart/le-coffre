@@ -55,6 +55,8 @@ docker compose --profile postgres up -d
 
 Visit <http://localhost> and you're done
 
+> Run the backend in UTC, as the Docker images and the Helm chart do by default. On a server in another timezone, history entries recorded by earlier versions show shifted by its offset.
+
 ### In local
 
 [See here](#Development)

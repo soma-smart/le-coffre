@@ -29,6 +29,7 @@ import {
   ShareExpirationInvalidError,
 } from '@/domain/password/errors'
 import { VaultLockedError } from '@/domain/vault/errors'
+import { toEventActor } from './eventActor'
 
 /**
  * Backend adapter for PasswordRepository. Two jobs:
@@ -52,8 +53,9 @@ export class BackendPasswordRepository implements PasswordRepository {
       path: { password_id: passwordId },
     })
     this.throwIfError(response.error, response.response?.status, passwordId)
-    if (!response.data) throw new PasswordNotFoundError(passwordId)
-    return response.data.password
+    const password = response.data?.password
+    if (typeof password !== 'string') throw new PasswordNotFoundError(passwordId)
+    return password
   }
 
   async create(input: CreatePasswordInput): Promise<string> {
@@ -216,7 +218,7 @@ function toPasswordEvent(dto: PasswordEventResponse): PasswordEvent {
     eventType: dto.event_type,
     occurredOn: dto.occurred_on,
     actorPrincipalId: dto.actor_principal_id,
-    actorEmail: dto.actor_email,
+    actor: toEventActor(dto.actor),
     eventData: toPasswordEventData(dto.event_data),
   }
 }

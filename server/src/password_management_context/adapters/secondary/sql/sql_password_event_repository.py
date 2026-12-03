@@ -7,6 +7,7 @@ from password_management_context.adapters.secondary.sql.model.password_event imp
     PasswordEventTable,
 )
 from shared_kernel.adapters.secondary.sql.sql_base_repository import SQLBaseRepository
+from shared_kernel.utils import as_utc, naive_utc_bound, to_naive_utc
 
 
 class SqlPasswordEventRepository(SQLBaseRepository):
@@ -28,7 +29,7 @@ class SqlPasswordEventRepository(SQLBaseRepository):
         event = PasswordEventTable(
             event_id=event_id,
             event_type=event_type,
-            occurred_on=occurred_on,
+            occurred_on=to_naive_utc(occurred_on),
             password_id=password_id,
             actor_principal_id=actor_principal_id,
             event_data=event_data,
@@ -54,10 +55,10 @@ class SqlPasswordEventRepository(SQLBaseRepository):
             query = query.where(PasswordEventTable.event_type.in_(event_types))  # type: ignore[attr-defined]
 
         if start_date:
-            query = query.where(PasswordEventTable.occurred_on >= start_date)
+            query = query.where(PasswordEventTable.occurred_on >= naive_utc_bound(start_date))
 
         if end_date:
-            query = query.where(PasswordEventTable.occurred_on <= end_date)
+            query = query.where(PasswordEventTable.occurred_on <= naive_utc_bound(end_date))
 
         query = query.order_by(PasswordEventTable.occurred_on.desc())  # type: ignore[attr-defined]
 
@@ -67,7 +68,7 @@ class SqlPasswordEventRepository(SQLBaseRepository):
             {
                 "event_id": str(event.event_id),
                 "event_type": event.event_type,
-                "occurred_on": event.occurred_on.isoformat(),
+                "occurred_on": as_utc(event.occurred_on).isoformat(),
                 "password_id": str(event.password_id),
                 "actor_principal_id": str(event.actor_principal_id),
                 "event_data": event.event_data,
@@ -99,7 +100,7 @@ class SqlPasswordEventRepository(SQLBaseRepository):
             {
                 "event_id": str(event.event_id),
                 "event_type": event.event_type,
-                "occurred_on": event.occurred_on.isoformat(),
+                "occurred_on": as_utc(event.occurred_on).isoformat(),
                 "password_id": str(event.password_id),
                 "actor_principal_id": str(event.actor_principal_id),
                 "event_data": event.event_data,
@@ -121,10 +122,10 @@ class SqlPasswordEventRepository(SQLBaseRepository):
             query = query.where(PasswordEventTable.event_type.in_(event_types))  # type: ignore[attr-defined]
 
         if start_date:
-            query = query.where(PasswordEventTable.occurred_on >= start_date)
+            query = query.where(PasswordEventTable.occurred_on >= naive_utc_bound(start_date))
 
         if end_date:
-            query = query.where(PasswordEventTable.occurred_on <= end_date)
+            query = query.where(PasswordEventTable.occurred_on <= naive_utc_bound(end_date))
 
         query = query.order_by(PasswordEventTable.occurred_on.desc())  # type: ignore[attr-defined]
 
@@ -134,7 +135,7 @@ class SqlPasswordEventRepository(SQLBaseRepository):
             {
                 "event_id": str(event.event_id),
                 "event_type": event.event_type,
-                "occurred_on": event.occurred_on.isoformat(),
+                "occurred_on": as_utc(event.occurred_on).isoformat(),
                 "password_id": str(event.password_id),
                 "actor_principal_id": str(event.actor_principal_id),
                 "event_data": event.event_data,

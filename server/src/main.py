@@ -169,7 +169,10 @@ def _run_migrations_with_retry(alembic_cfg: Config) -> None:
 
 def _build_engine(database_url: str):
     """Build SQLAlchemy engine with appropriate settings for the database type."""
-    kwargs: dict = {"pool_pre_ping": True}
+    # A failing statement would otherwise carry its bound values in its message,
+    # and so into every log line and trace span that records it: the token hash
+    # of each bearer lookup, for one.
+    kwargs: dict = {"pool_pre_ping": True, "hide_parameters": True}
     if database_url.startswith("postgresql"):
         kwargs["pool_size"] = 5
         kwargs["max_overflow"] = 10

@@ -1,10 +1,16 @@
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
+from sqlmodel import Session
 
-from main import _shutdown_vault_notification_executor
+from identity_access_management_context.adapters.secondary.sql.sql_token_credential_record_repository import (
+    SqlTokenCredentialRecordRepository,
+)
+from main import _build_engine, _shutdown_vault_notification_executor
 
 
 def _block_until_told(started: threading.Event, release: threading.Event) -> None:
@@ -62,3 +68,22 @@ async def test_given_the_executor_drains_in_time_should_not_cancel_anything():
     await _shutdown_vault_notification_executor(executor, timeout_seconds=5.0)
 
     assert done.result() == "ok"
+
+
+def test_given_a_failing_lookup_by_token_hash_should_keep_the_hash_out_of_the_error_and_the_logs(tmp_path, caplog):
+    """A database outage fails every bearer lookup: the hash it looked for must not follow the error out."""
+    token_hash = "f" * 64
+    # No tables: the lookup fails the way it would on an outage.
+    engine = _build_engine(f"sqlite:///{tmp_path / 'no-tables.db'}")
+
+    with Session(engine) as session, pytest.raises(SQLAlchemyError) as raised:
+        try:
+            SqlTokenCredentialRecordRepository(session).get_by_token_hash(token_hash)
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception("Token lookup failed")
+            raise
+
+    assert "Token lookup failed" in caplog.text, "nothing was logged: the checks below would prove nothing"
+    assert "hidden" in str(raised.value)
+    assert token_hash not in str(raised.value)
+    assert token_hash not in caplog.text

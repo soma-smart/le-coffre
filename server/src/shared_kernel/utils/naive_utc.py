@@ -1,8 +1,8 @@
 """Bridge between naive DateTime columns and the aware datetimes the domain uses.
 
 Every timestamp column in this schema is `sa.DateTime()`, which stores no offset,
-while `TimeGateway` hands the domain aware UTC values. These two helpers are the
-only sanctioned crossing point. Any repository persisting or comparing a datetime
+while `TimeGateway` hands the domain aware UTC values. These helpers are the only
+sanctioned crossing point. Any repository persisting or comparing a datetime
 must go through them.
 
 **For secondary SQL adapters only.** Living under `utils/` makes these reachable
@@ -50,3 +50,16 @@ def to_naive_utc(value: datetime | None) -> datetime | None:
     if value is None or value.tzinfo is None:
         return value
     return value.astimezone(UTC).replace(tzinfo=None)
+
+
+def naive_utc_bound(value: datetime) -> datetime:
+    """A date filter bound, in naive UTC like the stored dates.
+
+    A bound a few hours from the edge of the calendar has no UTC equivalent. It
+    excludes no event anyway, so it keeps its own wall clock instead of failing
+    the request.
+    """
+    try:
+        return to_naive_utc(value)
+    except OverflowError:
+        return value.replace(tzinfo=None)

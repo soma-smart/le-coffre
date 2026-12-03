@@ -11,6 +11,7 @@ from password_management_context.domain.exceptions import (
     PasswordNotFoundError,
 )
 from password_management_context.domain.value_objects import (
+    PasswordField,
     PasswordPermission,
 )
 from tests.fakes import FakeDomainEventPublisher
@@ -84,7 +85,7 @@ def test_given_user_with_read_permission_when_getting_password_should_return_dec
     command = GetPasswordCommand(requester_id=user_id, password_id=password_entity.id)
     result = use_case.execute(command)
 
-    assert result == "supersecret"
+    assert result.values == {PasswordField.PASSWORD: "supersecret"}
 
 
 def test_given_user_without_access_when_getting_password_should_raise_access_denied_error(
@@ -159,7 +160,7 @@ def test_given_user_is_owner_when_getting_password_should_return_decrypted_passw
     command = GetPasswordCommand(requester_id=user_id, password_id=password_entity.id)
     result = use_case.execute(command)
 
-    assert result == "supersecret"
+    assert result.values == {PasswordField.PASSWORD: "supersecret"}
 
 
 def test_given_user_is_group_member_when_getting_password_should_return_decrypted_password(
@@ -199,7 +200,7 @@ def test_given_user_is_group_member_when_getting_password_should_return_decrypte
     command = GetPasswordCommand(requester_id=user_id, password_id=password_entity.id)
     result = use_case.execute(command)
 
-    assert result == "supersecret"
+    assert result.values == {PasswordField.PASSWORD: "supersecret"}
 
 
 def test_given_a_token_when_getting_password_should_record_the_credential_it_came_through(
@@ -258,3 +259,133 @@ def test_given_a_session_when_getting_password_should_record_no_credential(
 
     accessed = [e for e in password_event_repository.events if e["event_type"] == "PasswordAccessedEvent"]
     assert accessed[-1]["event_data"]["credential_id"] is None
+
+
+# ── Choosing the fields ──────────────────────────────────────────────
+
+
+class _NeverDecrypts(FakePasswordEncryptionGateway):
+    def decrypt(self, ciphertext: str) -> str:
+        raise AssertionError("decrypted a value nobody asked for")
+
+
+@pytest.fixture
+def use_case_that_cannot_decrypt(
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    domain_event_publisher: FakeDomainEventPublisher,
+    password_event_repository: FakePasswordEventRepository,
+    time_gateway: FakeTimeGateway,
+):
+    return GetPasswordUseCase(
+        password_repository,
+        _NeverDecrypts(),
+        password_permissions_repository,
+        group_access_gateway,
+        domain_event_publisher,
+        password_event_repository,
+        time_gateway,
+    )
+
+
+def _readable_password(
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    reader_id: UUID,
+) -> Password:
+    group_id = uuid4()
+    password_entity = Password(
+        id=uuid4(),
+        name="Deploy key",
+        encrypted_value="encrypted(supersecret)",
+        login="ci-bot",
+        url=None,
+    )
+    password_repository.save(password_entity)
+    password_permissions_repository.grant_access(group_id, password_entity.id, PasswordPermission.READ)
+    group_access_gateway.add_group_member(group_id, reader_id)
+    return password_entity
+
+
+def test_given_every_field_asked_for_when_getting_password_should_return_each_and_none_for_an_empty_one(
+    use_case: GetPasswordUseCase,
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+):
+    reader_id = uuid4()
+    password_entity = _readable_password(
+        password_repository, password_permissions_repository, group_access_gateway, reader_id
+    )
+
+    result = use_case.execute(
+        GetPasswordCommand(requester_id=reader_id, password_id=password_entity.id, fields=frozenset(PasswordField))
+    )
+
+    assert result.values == {
+        PasswordField.PASSWORD: "supersecret",
+        PasswordField.LOGIN: "ci-bot",
+        PasswordField.NAME: "Deploy key",
+        PasswordField.URL: None,
+    }
+
+
+@pytest.mark.parametrize("field", list(PasswordField))
+def test_given_one_field_asked_for_when_getting_password_should_return_that_field_alone(
+    use_case: GetPasswordUseCase,
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    field: PasswordField,
+):
+    """Every field the allowlist offers is read: one added there and forgotten here would answer empty."""
+    reader_id = uuid4()
+    password_entity = _readable_password(
+        password_repository, password_permissions_repository, group_access_gateway, reader_id
+    )
+
+    result = use_case.execute(
+        GetPasswordCommand(requester_id=reader_id, password_id=password_entity.id, fields=frozenset({field}))
+    )
+
+    assert set(result.values) == {field}
+
+
+def test_given_the_value_not_asked_for_when_getting_password_should_never_decrypt_it_but_record_the_access(
+    use_case_that_cannot_decrypt: GetPasswordUseCase,
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    password_event_repository: FakePasswordEventRepository,
+):
+    reader_id = uuid4()
+    password_entity = _readable_password(
+        password_repository, password_permissions_repository, group_access_gateway, reader_id
+    )
+
+    result = use_case_that_cannot_decrypt.execute(
+        GetPasswordCommand(
+            requester_id=reader_id, password_id=password_entity.id, fields=frozenset({PasswordField.LOGIN})
+        )
+    )
+
+    assert result.values == {PasswordField.LOGIN: "ci-bot"}
+    accessed = [e for e in password_event_repository.events if e["event_type"] == "PasswordAccessedEvent"]
+    assert len(accessed) == 1
+
+
+def test_given_no_access_when_asking_only_for_the_login_should_raise_access_denied_error(
+    use_case_that_cannot_decrypt: GetPasswordUseCase,
+    password_repository: FakePasswordRepository,
+):
+    password_entity = Password(id=uuid4(), name="name", encrypted_value="encrypted(secret123)", login="ci-bot")
+    password_repository.save(password_entity)
+
+    with pytest.raises(PasswordAccessDeniedError):
+        use_case_that_cannot_decrypt.execute(
+            GetPasswordCommand(
+                requester_id=uuid4(), password_id=password_entity.id, fields=frozenset({PasswordField.LOGIN})
+            )
+        )

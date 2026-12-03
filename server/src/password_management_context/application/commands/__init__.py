@@ -6,7 +6,7 @@ from .delete_password_command import DeletePasswordCommand
 from .delete_passwords_for_deleted_user_command import (
     DeletePasswordsForDeletedUserCommand,
 )
-from .get_password_command import GetPasswordCommand
+from .get_password_command import DEFAULT_PASSWORD_FIELDS, GetPasswordCommand
 from .get_password_statistic_for_admin_command import GetPasswordStatisticForAdminCommand
 from .is_group_used_command import IsGroupUsedCommand
 from .list_access_command import ListAccessCommand
@@ -30,6 +30,7 @@ __all__ = [
     "CreatePasswordCommand",
     "UpdatePasswordCommand",
     "GetPasswordCommand",
+    "DEFAULT_PASSWORD_FIELDS",
     "DeletePasswordCommand",
     "DeletePasswordsForDeletedUserCommand",
     "ListPasswordsCommand",

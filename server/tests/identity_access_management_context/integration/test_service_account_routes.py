@@ -13,13 +13,20 @@ from fastapi.testclient import TestClient
 
 from identity_access_management_context.adapters.primary.fastapi.app_dependencies import (
     get_list_service_accounts_usecase,
+    get_service_account_me_usecase,
 )
 from identity_access_management_context.adapters.primary.fastapi.routes.service_account.list import (
     router as service_account_list_router,
 )
-from identity_access_management_context.domain.exceptions import GroupNotFoundException
-from shared_kernel.adapters.primary.dependencies import get_current_user
-from shared_kernel.domain.entities import ValidatedUser
+from identity_access_management_context.adapters.primary.fastapi.routes.service_account.me import (
+    router as service_account_me_router,
+)
+from identity_access_management_context.domain.exceptions import (
+    GroupNotFoundException,
+    ServiceAccountNotFoundException,
+)
+from shared_kernel.adapters.primary.dependencies import get_current_service_account, get_current_user
+from shared_kernel.domain.entities import AuthenticatedPrincipal, ValidatedUser
 
 BASE = "/iam/service-accounts"
 
@@ -70,3 +77,31 @@ def test_given_an_unmapped_error_when_listing_should_log_it_and_return_a_sanitis
     assert "connection reset by peer" not in response.text
     assert "Unexpected error in list service accounts" in caplog.text
     assert "connection reset by peer" in caplog.text, "the original failure must reach the logs"
+
+
+def _me_client(error: Exception) -> TestClient:
+    app = FastAPI()
+    app.dependency_overrides[get_current_service_account] = lambda: AuthenticatedPrincipal(
+        principal_id=uuid4(), kind="service_account"
+    )
+    app.dependency_overrides[get_service_account_me_usecase] = lambda: _FailingUseCase(error)
+    app.include_router(service_account_me_router)
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ServiceAccountNotFoundException(uuid4()), GroupNotFoundException(uuid4())],
+    ids=["account", "group"],
+)
+def test_given_the_account_or_its_group_gone_after_the_token_check_when_asking_who_it_is_should_answer_the_same_401(
+    caplog: pytest.LogCaptureFixture, error: Exception
+):
+    """A token authenticated just before its group was deleted: the same answer as any refused token."""
+    with caplog.at_level(logging.ERROR), _me_client(error) as client:
+        response = client.get(f"{BASE}/me")
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid token"}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert "Unexpected error" not in caplog.text
