@@ -1,5 +1,5 @@
 import type { PasswordRepository } from '@/application/ports/PasswordRepository'
-import { isValidPasswordUrl } from '@/domain/password/Password'
+import { isValidPasswordUrl, ROOT_FOLDER } from '@/domain/password/Password'
 import { PasswordNameRequiredError, PasswordUrlInvalidError } from '@/domain/password/errors'
 
 export interface UpdatePasswordCommand {
@@ -27,7 +27,7 @@ export class UpdatePasswordUseCase {
       id: command.id,
       name: command.name.trim(),
       password: command.password ?? null,
-      folder: command.folder ?? null,
+      folder: command.folder?.trim() || ROOT_FOLDER,
       login: command.login ?? null,
       url: command.url ?? null,
     })

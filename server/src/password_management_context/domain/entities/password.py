@@ -7,13 +7,13 @@ class Password:
     id: UUID
     name: str
     encrypted_value: str
-    folder: str | None = "default"
+    folder: str = "default"
     login: str | None = None
     url: str | None = None
 
     def __setattr__(self, name: str, value: object) -> None:
         if name == "folder":
-            value = value if value else "default"
+            value = (value or "").strip() or "default"
         super().__setattr__(name, value)
 
     @classmethod

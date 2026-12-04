@@ -1,5 +1,5 @@
 import type { PasswordRepository } from '@/application/ports/PasswordRepository'
-import { isValidPasswordUrl } from '@/domain/password/Password'
+import { isValidPasswordUrl, ROOT_FOLDER } from '@/domain/password/Password'
 import {
   PasswordGroupRequiredError,
   PasswordNameRequiredError,
@@ -35,7 +35,7 @@ export class CreatePasswordUseCase {
       name: command.name.trim(),
       password: command.password,
       groupId: command.groupId,
-      folder: command.folder ?? null,
+      folder: command.folder?.trim() || ROOT_FOLDER,
       login: command.login ?? null,
       url: command.url ?? null,
     })

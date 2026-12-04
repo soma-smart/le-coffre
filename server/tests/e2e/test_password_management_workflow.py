@@ -860,3 +860,22 @@ def test_complete_password_management_workflow(client_factory, setup, configured
     print("\n" + "=" * 70)
     print("ALL TESTS PASSED SUCCESSFULLY!")
     print("=" * 70)
+
+
+def test_emptying_the_folder_moves_the_password_to_the_root_and_keeps_the_list_available(
+    authenticated_admin_client, setup
+):
+    group_id = authenticated_admin_client.get("/api/users/me").json()["personal_group_id"]
+    password_id = create_shared_password(authenticated_admin_client, group_id, "Wiki Infra")
+
+    for empty_folder in (None, ""):
+        update_response = authenticated_admin_client.put(
+            f"/api/passwords/{password_id}",
+            json={"name": "Wiki Infra", "folder": empty_folder},
+        )
+        assert update_response.status_code == 201
+
+        list_response = authenticated_admin_client.get("/api/passwords/list")
+        assert list_response.status_code == 200
+        listed = next(p for p in list_response.json() if p["id"] == password_id)
+        assert listed["folder"] == "default"

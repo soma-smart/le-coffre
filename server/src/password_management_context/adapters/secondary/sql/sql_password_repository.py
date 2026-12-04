@@ -14,6 +14,10 @@ from .model.password import PasswordTable
 class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
     def __init__(self, session: Session):
         super().__init__(session)
+        # The session only holds its rows weakly: without this, update() would
+        # reload a row a concurrent request changed and write back every field
+        # read before, instead of only the ones the caller changed.
+        self._rows_read: dict[UUID, PasswordTable] = {}
 
     def save(self, password: Password) -> None:
         """Save a password entity"""
@@ -27,15 +31,15 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
         result = self._session.exec(statement).first()
         if result is None:
             raise PasswordNotFoundError(id)
-        return result
+        self._rows_read[id] = result
+        return self._to_entity(result)
 
     def list_all(self, folder: str | None = None) -> list[Password]:
         """List all passwords"""
         statement = select(PasswordTable)
         if folder:
             statement = statement.where(PasswordTable.folder == folder)
-        results = self._session.exec(statement).all()
-        return results
+        return [self._to_entity(row) for row in self._session.exec(statement).all()]
 
     def delete(self, id: UUID) -> None:
         """Delete password by UUID"""
@@ -44,6 +48,7 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
         if db_obj is None:
             raise PasswordNotFoundError(id)
         if db_obj:
+            self._rows_read.pop(id, None)
             self._session.delete(db_obj)
             self.commit()
 
@@ -63,6 +68,7 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
         passwords_to_delete = self._session.exec(delete_statement).all()
 
         for password in passwords_to_delete:
+            self._rows_read.pop(password.id, None)
             self._session.delete(password)
 
         if passwords_to_delete:
@@ -70,8 +76,10 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
 
     def update(self, password: Password) -> None:
         """Update password"""
-        statement = select(PasswordTable).where(PasswordTable.id == password.id)
-        db_obj = self._session.exec(statement).first()
+        db_obj = self._rows_read.get(password.id)
+        if db_obj is None:
+            statement = select(PasswordTable).where(PasswordTable.id == password.id)
+            db_obj = self._session.exec(statement).first()
         if db_obj is None:
             raise PasswordNotFoundError(password.id)
         if db_obj:
@@ -84,3 +92,14 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
         """Count all passwords"""
         statement = select(func.count()).select_from(PasswordTable)
         return self._session.exec(statement).one()
+
+    @staticmethod
+    def _to_entity(row: PasswordTable) -> Password:
+        return Password(
+            id=row.id,
+            name=row.name,
+            encrypted_value=row.encrypted_value,
+            folder=row.folder,
+            login=row.login,
+            url=row.url,
+        )
