@@ -58,9 +58,10 @@ class TrustedProxies:
         address = _parse_ip(peer)
         if address is None:
             return False
+        candidates = [address]
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-            address = address.ipv4_mapped
-        return any(address in network for network in self.networks)
+            candidates.append(address.ipv4_mapped)
+        return any(candidate in network for candidate in candidates for network in self.networks)
 
 
 class _HasClientAndHeaders(Protocol):

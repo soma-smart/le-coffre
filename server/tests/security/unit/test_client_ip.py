@@ -124,6 +124,13 @@ def test_given_ipv4_mapped_peer_when_resolving_should_match_its_ipv4_entry():
     assert resolve_client_ip(request, trusted_proxies=TrustedProxies.parse("172.28.0.10"), hops=1) == "203.0.113.7"
 
 
+@pytest.mark.parametrize("entry", ["::ffff:172.28.0.10", "::ffff:0:0/96"])
+def test_given_ipv4_mapped_peer_when_resolving_should_match_its_ipv6_entry(entry: str):
+    request = _request(peer="::ffff:172.28.0.10", xff="203.0.113.7")
+
+    assert resolve_client_ip(request, trusted_proxies=TrustedProxies.parse(entry), hops=1) == "203.0.113.7"
+
+
 @pytest.mark.parametrize("peer", ["unknown", "testclient", ""])
 def test_given_peer_that_is_not_an_ip_when_checking_trust_should_not_trust_it(peer: str):
     assert peer not in TrustedProxies.parse("0.0.0.0/0,::/0")
