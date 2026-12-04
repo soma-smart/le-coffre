@@ -55,6 +55,8 @@ docker compose --profile postgres up -d
 
 Visit <http://localhost> and you're done
 
+> **Upgrading from a compose file without a fixed proxy IP**: the proxy now gets `172.28.0.10` on its own subnet, so the backend can rate-limit each client on its real address. Recreate the network once with `docker compose down && docker compose up -d` (add `--profile postgres` if you use it, the `pg_data` volume is kept). If that subnet clashes with your host, set `LE_COFFRE_SUBNET` and `LE_COFFRE_PROXY_IP` in `.env`. Behind a TLS terminator or load balancer, set `RATE_LIMIT_TRUSTED_PROXY_HOPS=2` and make sure the compose proxy is only reachable through it.
+
 > Run the backend in UTC, as the Docker images and the Helm chart do by default. On a server in another timezone, history entries recorded by earlier versions show shifted by its offset.
 
 ### In local
