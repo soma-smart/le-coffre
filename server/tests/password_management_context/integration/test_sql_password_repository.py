@@ -1,7 +1,9 @@
 from uuid import uuid4
 
 import pytest
+from sqlmodel import Session, SQLModel, create_engine
 
+from password_management_context.adapters.secondary.sql import SqlPasswordRepository
 from password_management_context.domain.entities import Password
 from password_management_context.domain.exceptions import PasswordNotFoundError
 
@@ -305,3 +307,29 @@ def test_should_store_default_folder_when_updated_with_an_empty_folder(sql_passw
     sql_password_repository.update(stored)
 
     assert sql_password_repository.get_by_id(password_id).folder == "default"
+
+
+def test_should_keep_a_concurrent_secret_change_when_updating_only_the_folder(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'passwords.db'}")
+    SQLModel.metadata.create_all(engine)
+    password_id = uuid4()
+    with Session(engine) as session:
+        SqlPasswordRepository(session).save(Password(id=password_id, name="Wiki", encrypted_value="old", folder="Work"))
+
+    with Session(engine, expire_on_commit=False) as editor_session:
+        editor = SqlPasswordRepository(editor_session)
+        edited = editor.get_by_id(password_id)
+
+        with Session(engine, expire_on_commit=False) as rotator_session:
+            rotator = SqlPasswordRepository(rotator_session)
+            rotated = rotator.get_by_id(password_id)
+            rotated.encrypted_value = "new"
+            rotator.update(rotated)
+
+        edited.folder = "Infra"
+        editor.update(edited)
+
+    with Session(engine) as session:
+        stored = SqlPasswordRepository(session).get_by_id(password_id)
+    engine.dispose()
+    assert (stored.encrypted_value, stored.folder) == ("new", "Infra")
