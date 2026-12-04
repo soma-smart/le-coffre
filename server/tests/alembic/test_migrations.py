@@ -1036,7 +1036,7 @@ def test_given_a_failing_statement_the_migration_engine_keeps_its_bound_values_o
 
 
 NON_NULL_FOLDER_REVISION = "3f55d54fd53a"
-"""Revision moving passwords without a folder to the root folder, then forbidding a null folder."""
+"""Revision trimming folder names, moving passwords without one to the root, then forbidding a null folder."""
 
 
 def _insert_password(conn, folder):
@@ -1048,12 +1048,14 @@ def _insert_password(conn, folder):
     return password_id
 
 
-def test_non_null_folder_migration_moves_empty_folders_to_the_root(alembic_config, temp_database):
+def test_non_null_folder_migration_trims_folders_and_moves_empty_ones_to_the_root(alembic_config, temp_database):
     database_url, _ = temp_database
     command.upgrade(alembic_config, LAST_USE_REVISION)
     engine = create_engine(database_url)
     with engine.begin() as conn:
-        null_id, empty_id, work_id = (_insert_password(conn, folder) for folder in (None, "", "Work"))
+        null_id, empty_id, blank_id, work_id, padded_id = (
+            _insert_password(conn, folder) for folder in (None, "", "   ", "Work", "  Work ")
+        )
     engine.dispose()
 
     command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
@@ -1064,4 +1066,10 @@ def test_non_null_folder_migration_moves_empty_folders_to_the_root(alembic_confi
         _insert_password(conn, None)
     engine.dispose()
 
-    assert folders == {null_id: "default", empty_id: "default", work_id: "Work"}
+    assert folders == {
+        null_id: "default",
+        empty_id: "default",
+        blank_id: "default",
+        work_id: "Work",
+        padded_id: "Work",
+    }

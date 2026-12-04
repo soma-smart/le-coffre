@@ -26,18 +26,20 @@ describe('UpdatePasswordUseCase', () => {
     expect(await repo.getDecryptedValue('pwd-1')).toBe('new-secret')
   })
 
-  it.each([null, ''])(
-    'moves the password to the root folder when the folder is %j',
-    async (folder) => {
-      const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
-      await repo.create({ name: 'Old', password: 'x', groupId: 'g', folder: 'Work' })
+  it.each([
+    [null, ROOT_FOLDER],
+    ['', ROOT_FOLDER],
+    ['   ', ROOT_FOLDER],
+    ['  Perso ', 'Perso'],
+  ])('stores the folder %j as %j', async (folder, expected) => {
+    const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
+    await repo.create({ name: 'Old', password: 'x', groupId: 'g', folder: 'Work' })
 
-      await new UpdatePasswordUseCase(repo).execute({ id: 'pwd-1', name: 'Old', folder })
+    await new UpdatePasswordUseCase(repo).execute({ id: 'pwd-1', name: 'Old', folder })
 
-      const [stored] = await repo.list()
-      expect(stored.folder).toBe(ROOT_FOLDER)
-    },
-  )
+    const [stored] = await repo.list()
+    expect(stored.folder).toBe(expected)
+  })
 
   it('keeps the existing secret when no password is supplied', async () => {
     const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')

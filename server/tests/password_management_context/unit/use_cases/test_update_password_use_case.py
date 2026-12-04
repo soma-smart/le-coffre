@@ -210,6 +210,27 @@ def test_given_null_folder_when_updating_password_should_set_folder_to_default(
     assert password_repository.get_by_id(PASSWORD_ID).folder == "default"
 
 
+@pytest.mark.parametrize(("folder", "expected"), [("   ", "default"), ("  Work ", "Work")])
+def test_given_folder_with_surrounding_spaces_when_updating_password_should_store_it_trimmed(
+    use_case: UpdatePasswordUseCase,
+    password_repository: FakePasswordRepository,
+    stored_password: Password,
+    folder: str,
+    expected: str,
+):
+    command = UpdatePasswordCommand(
+        requester_id=REQUESTER_ID,
+        id=PASSWORD_ID,
+        name="original",
+        password="original",
+        folder=folder,
+    )
+
+    use_case.execute(new_password=command)
+
+    assert password_repository.get_by_id(PASSWORD_ID).folder == expected
+
+
 def test_given_same_values_when_updating_password_should_not_persist_nor_emit_event(
     use_case: UpdatePasswordUseCase,
     password_repository: FakePasswordRepository,

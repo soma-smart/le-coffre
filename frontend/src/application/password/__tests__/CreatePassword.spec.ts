@@ -44,22 +44,25 @@ describe('CreatePasswordUseCase', () => {
     expect(stored.name).toBe('Gmail')
   })
 
-  it.each([undefined, null, ''])(
-    'stores the password at the root when the folder is %j',
-    async (folder) => {
-      const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
+  it.each([
+    [undefined, ROOT_FOLDER],
+    [null, ROOT_FOLDER],
+    ['', ROOT_FOLDER],
+    ['   ', ROOT_FOLDER],
+    ['  Work ', 'Work'],
+  ])('stores the folder %j as %j', async (folder, expected) => {
+    const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
 
-      await new CreatePasswordUseCase(repo).execute({
-        name: 'Gmail',
-        password: 'secret',
-        groupId: 'g',
-        folder,
-      })
+    await new CreatePasswordUseCase(repo).execute({
+      name: 'Gmail',
+      password: 'secret',
+      groupId: 'g',
+      folder,
+    })
 
-      const [stored] = await repo.list()
-      expect(stored.folder).toBe(ROOT_FOLDER)
-    },
-  )
+    const [stored] = await repo.list()
+    expect(stored.folder).toBe(expected)
+  })
 
   it('rejects a blank name', async () => {
     const useCase = new CreatePasswordUseCase(new InMemoryPasswordRepository())

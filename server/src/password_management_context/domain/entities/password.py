@@ -13,7 +13,7 @@ class Password:
 
     def __setattr__(self, name: str, value: object) -> None:
         if name == "folder":
-            value = value if value else "default"
+            value = (value or "").strip() or "default"
         super().__setattr__(name, value)
 
     @classmethod

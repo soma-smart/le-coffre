@@ -361,3 +361,28 @@ def test_given_valid_password_when_creating_password_should_store_password_creat
     assert stored_event["password_id"] == uuid
     assert stored_event["actor_principal_id"] == user_id
     assert str(group_id) in str(stored_event["event_data"]["owner_group_id"])
+
+
+@pytest.mark.parametrize(("folder", "expected"), [("   ", "default"), ("  Work ", "Work")])
+def test_given_folder_with_surrounding_spaces_when_creating_password_should_store_it_trimmed(
+    use_case: CreatePasswordUseCase,
+    password_repository: FakePasswordRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    folder: str,
+    expected: str,
+):
+    user_id = UUID("1d742e0e-bb76-4728-83ef-8d546d7c62e6")
+    group_id = UUID("2d742e0e-bb76-4728-83ef-8d546d7c62e7")
+    group_access_gateway.set_group_owner(group_id, user_id)
+    command = CreatePasswordCommand(
+        principal_id=user_id,
+        group_id=group_id,
+        id=UUID("7d742e0e-bb76-4728-83ef-8d546d7c62e5"),
+        name="Slack",
+        decrypted_password=ANY_PASSWORD,
+        folder=folder,
+    )
+
+    password_id = use_case.execute(command)
+
+    assert password_repository.get_by_id(password_id).folder == expected

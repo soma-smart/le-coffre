@@ -35,7 +35,7 @@ export class CreatePasswordUseCase {
       name: command.name.trim(),
       password: command.password,
       groupId: command.groupId,
-      folder: command.folder || ROOT_FOLDER,
+      folder: command.folder?.trim() || ROOT_FOLDER,
       login: command.login ?? null,
       url: command.url ?? null,
     })

@@ -27,7 +27,7 @@ export class UpdatePasswordUseCase {
       id: command.id,
       name: command.name.trim(),
       password: command.password ?? null,
-      folder: command.folder || ROOT_FOLDER,
+      folder: command.folder?.trim() || ROOT_FOLDER,
       login: command.login ?? null,
       url: command.url ?? null,
     })
