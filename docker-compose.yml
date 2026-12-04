@@ -58,8 +58,8 @@ services:
     image: ghcr.io/soma-smart/le-coffre-backend:latest
     env_file: .env
     environment:
-      # Kept when set in .env.
-      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES:-${LE_COFFRE_PROXY_IP:-172.28.0.10}}
+      # Kept when set in .env, even empty (trust no proxy).
+      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES-${LE_COFFRE_PROXY_IP:-172.28.0.10}}
     depends_on:
       postgres:
         condition: service_healthy
