@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CreatePasswordUseCase } from '@/application/password/CreatePassword'
 import { InMemoryPasswordRepository } from '@/infrastructure/in_memory/InMemoryPasswordRepository'
+import { ROOT_FOLDER } from '@/domain/password/Password'
 import {
   PasswordGroupRequiredError,
   PasswordNameRequiredError,
@@ -42,6 +43,23 @@ describe('CreatePasswordUseCase', () => {
     const [stored] = await repo.list()
     expect(stored.name).toBe('Gmail')
   })
+
+  it.each([undefined, null, ''])(
+    'stores the password at the root when the folder is %j',
+    async (folder) => {
+      const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
+
+      await new CreatePasswordUseCase(repo).execute({
+        name: 'Gmail',
+        password: 'secret',
+        groupId: 'g',
+        folder,
+      })
+
+      const [stored] = await repo.list()
+      expect(stored.folder).toBe(ROOT_FOLDER)
+    },
+  )
 
   it('rejects a blank name', async () => {
     const useCase = new CreatePasswordUseCase(new InMemoryPasswordRepository())

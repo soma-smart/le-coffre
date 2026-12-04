@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { UpdatePasswordUseCase } from '@/application/password/UpdatePassword'
 import { InMemoryPasswordRepository } from '@/infrastructure/in_memory/InMemoryPasswordRepository'
+import { ROOT_FOLDER } from '@/domain/password/Password'
 import {
   PasswordNameRequiredError,
   PasswordNotFoundError,
@@ -24,6 +25,19 @@ describe('UpdatePasswordUseCase', () => {
     expect(stored.folder).toBe('Work')
     expect(await repo.getDecryptedValue('pwd-1')).toBe('new-secret')
   })
+
+  it.each([null, ''])(
+    'moves the password to the root folder when the folder is %j',
+    async (folder) => {
+      const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
+      await repo.create({ name: 'Old', password: 'x', groupId: 'g', folder: 'Work' })
+
+      await new UpdatePasswordUseCase(repo).execute({ id: 'pwd-1', name: 'Old', folder })
+
+      const [stored] = await repo.list()
+      expect(stored.folder).toBe(ROOT_FOLDER)
+    },
+  )
 
   it('keeps the existing secret when no password is supplied', async () => {
     const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
