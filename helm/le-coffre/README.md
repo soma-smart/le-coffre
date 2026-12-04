@@ -70,6 +70,7 @@ The following table lists the main configurable parameters. See `values.yaml` fo
 | `ingress.className` | Ingress class name | `nginx` |
 | `ingress.hosts` | Ingress hosts configuration | See values.yaml |
 | `config.environment` | Environment (development/production) | `production` |
+| `config.rateLimit.trustedProxies` | IPs or CIDR ranges of the proxies whose `X-Forwarded-For` is trusted; narrow to the ingress controller's pod range | Private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) and loopback |
 | `config.jwt.existingSecretName` | Name of pre-existing secret containing `JWT_SECRET_KEY` | `""` (required) |
 | `config.jwt.secretKey` | Let Helm manage the JWT secret (not recommended for production) | `""` |
 | `config.database.existingSecretName` | Name of pre-existing secret containing `DATABASE_URL` | `"le-coffre-db"` |
