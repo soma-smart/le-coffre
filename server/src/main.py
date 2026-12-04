@@ -107,6 +107,7 @@ from security import (
     SecurityHeadersMiddleware,
     csrf_router,
 )
+from security.client_ip import TrustedProxies
 from shared_kernel.adapters.primary.cookie_revocation import replay_cookie_revocations
 from shared_kernel.adapters.primary.request_id_middleware import (
     RequestIdFilter,
@@ -339,7 +340,7 @@ async def lifespan(app: FastAPI):
     app.state.rate_limit_extension_pairing_max_requests = get_rate_limit_extension_pairing_max_requests()
     app.state.rate_limit_bearer_miss_max_requests = get_rate_limit_bearer_miss_max_requests()
     app.state.rate_limit_window_seconds = get_rate_limit_window_seconds()
-    app.state.rate_limit_trusted_proxies = get_rate_limit_trusted_proxies()
+    app.state.rate_limit_trusted_proxies = TrustedProxies.parse(get_rate_limit_trusted_proxies())
     app.state.rate_limit_trusted_proxy_hops = get_rate_limit_trusted_proxy_hops()
 
     # Login lockout (per-email, in-memory)
