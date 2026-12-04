@@ -206,7 +206,7 @@ const handleSubmit = async () => {
         id: props.editPassword.id,
         name: form.name,
         password: form.password || null,
-        folder: form.folder || null,
+        folder: form.folder,
         login: form.login || null,
         url: normalizedUrl,
       })
@@ -226,7 +226,7 @@ const handleSubmit = async () => {
         password: form.password,
         login: form.login || null,
         url: normalizedUrl,
-        folder: form.folder || null,
+        folder: form.folder,
         groupId: selectedGroupId.value!,
       })
 
