@@ -128,11 +128,11 @@ config:
     # Per-IP volume floor applied ONLY to /api/auth/login. Not a brute-force
     # defense — that lives in the per-email lockout gateway below.
     authMaxRequests: 100
-    # Comma-separated TCP peer IPs whose X-Forwarded-For header is trusted.
-    # In K8s with an ingress controller in front of the pod, set this to the
-    # ingress controller's pod IP range — otherwise XFF is ignored and every
-    # request keys on the ingress IP.
-    trustedProxies: "127.0.0.1,::1"
+    # Comma-separated TCP peer IPs or CIDR ranges whose X-Forwarded-For header
+    # is trusted. Narrow this to the ingress controller's pod IP range: a peer
+    # outside it has its X-Forwarded-For ignored, so every request through it
+    # would key on the ingress IP.
+    trustedProxies: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
     # Number of trusted proxy hops between the client and the backend.
     trustedProxyHops: 1
 

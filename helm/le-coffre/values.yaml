@@ -165,10 +165,14 @@ config:
     unauthMaxRequests: 30
     # Per-IP volume floor applied ONLY to /api/auth/login.
     authMaxRequests: 100
-    # Comma-separated TCP peer IPs whose X-Forwarded-For header is trusted.
-    # Default covers the standard nginx-on-same-host setup; expand for
-    # multi-hop proxy chains (CDN → nginx → backend, K8s ingress).
-    trustedProxies: "127.0.0.1,::1"
+    # Comma-separated TCP peer IPs or CIDR ranges whose X-Forwarded-For header
+    # is trusted. The ingress controller reaches the backend from another pod,
+    # so the default trusts the private ranges a cluster uses: the backend
+    # Service is ClusterIP, only pods and nodes can reach it. Any of them could
+    # forge X-Forwarded-For, though: narrow this to the ingress controller's
+    # pod range, restrict the backend with networkPolicy, and add 100.64.0.0/10
+    # if your pods use it.
+    trustedProxies: "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
     # Number of trusted proxy hops between the client and the backend.
     trustedProxyHops: 1
 

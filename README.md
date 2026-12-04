@@ -55,6 +55,8 @@ docker compose --profile postgres up -d
 
 Visit <http://localhost> and you're done
 
+> Behind a TLS terminator or load balancer, set `RATE_LIMIT_TRUSTED_PROXY_HOPS=2` in `.env` and make sure the compose proxy is only reachable through it, so each client is rate-limited on its real address.
+
 > Run the backend in UTC, as the Docker images and the Helm chart do by default. On a server in another timezone, history entries recorded by earlier versions show shifted by its offset.
 
 ### In local
