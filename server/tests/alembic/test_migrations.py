@@ -1053,8 +1053,8 @@ def test_non_null_folder_migration_trims_folders_and_moves_empty_ones_to_the_roo
     command.upgrade(alembic_config, LAST_USE_REVISION)
     engine = create_engine(database_url)
     with engine.begin() as conn:
-        null_id, empty_id, blank_id, work_id, padded_id = (
-            _insert_password(conn, folder) for folder in (None, "", "   ", "Work", "  Work ")
+        null_id, empty_id, blank_id, work_id, padded_id, tab_blank_id, tab_padded_id = (
+            _insert_password(conn, folder) for folder in (None, "", "   ", "Work", "  Work ", "\t \n", "\tWork\n")
         )
     engine.dispose()
 
@@ -1072,4 +1072,6 @@ def test_non_null_folder_migration_trims_folders_and_moves_empty_ones_to_the_roo
         blank_id: "default",
         work_id: "Work",
         padded_id: "Work",
+        tab_blank_id: "default",
+        tab_padded_id: "Work",
     }
