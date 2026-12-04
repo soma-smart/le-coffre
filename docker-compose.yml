@@ -16,10 +16,10 @@ name: le-coffre
 #   # Set JWT_SECRET_KEY, APP_BASE_URL in .env — DATABASE_URL is set automatically
 #   docker compose --profile postgres up -d
 #
-# The proxy has a fixed IP so the backend can trust the X-Forwarded-For it
-# sends, and rate-limit each client on its own address rather than all of them
-# on the proxy's. If 172.28.0.0/24 clashes with a network of the host, set
-# LE_COFFRE_SUBNET and LE_COFFRE_PROXY_IP (an address inside it) in .env.
+# The backend trusts the X-Forwarded-For of any private address, so it can
+# rate-limit each client on its own address rather than all of them on the
+# proxy's. It publishes no port: only this project's containers and the host
+# reach it. Attach no other container to this project's network.
 
 services:
   # ---------------------------------------------------------------------------
@@ -31,9 +31,6 @@ services:
       - "80:80"
     volumes:
       - ./nginx-compose.conf:/etc/nginx/conf.d/default.conf:ro
-    networks:
-      default:
-        ipv4_address: ${LE_COFFRE_PROXY_IP:-172.28.0.10}
     depends_on:
       frontend:
         condition: service_started
@@ -59,7 +56,7 @@ services:
     env_file: .env
     environment:
       # Kept when set in .env, even empty (trust no proxy).
-      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES-${LE_COFFRE_PROXY_IP:-172.28.0.10}}
+      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
     depends_on:
       postgres:
         condition: service_healthy
@@ -96,12 +93,6 @@ services:
       retries: 10
       start_period: 10s
     restart: unless-stopped
-
-networks:
-  default:
-    ipam:
-      config:
-        - subnet: ${LE_COFFRE_SUBNET:-172.28.0.0/24}
 
 volumes:
   pg_data:
