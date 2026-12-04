@@ -7,7 +7,7 @@ class Password:
     id: UUID
     name: str
     encrypted_value: str
-    folder: str | None = "default"
+    folder: str = "default"
     login: str | None = None
     url: str | None = None
 

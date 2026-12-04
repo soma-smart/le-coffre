@@ -294,3 +294,14 @@ def test_should_return_correct_count_when_passwords_exist(sql_password_repositor
         sql_password_repository.save(Password(id=uuid4(), name=f"Pwd{i}", encrypted_value="enc", folder="default"))
     count = sql_password_repository.count()
     assert count == 3
+
+
+def test_should_store_default_folder_when_updated_with_an_empty_folder(sql_password_repository):
+    password_id = uuid4()
+    sql_password_repository.save(Password(id=password_id, name="Wiki", encrypted_value="enc", folder="Work"))
+
+    stored = sql_password_repository.get_by_id(password_id)
+    stored.folder = None
+    sql_password_repository.update(stored)
+
+    assert sql_password_repository.get_by_id(password_id).folder == "default"

@@ -27,15 +27,14 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
         result = self._session.exec(statement).first()
         if result is None:
             raise PasswordNotFoundError(id)
-        return result
+        return self._to_entity(result)
 
     def list_all(self, folder: str | None = None) -> list[Password]:
         """List all passwords"""
         statement = select(PasswordTable)
         if folder:
             statement = statement.where(PasswordTable.folder == folder)
-        results = self._session.exec(statement).all()
-        return results
+        return [self._to_entity(row) for row in self._session.exec(statement).all()]
 
     def delete(self, id: UUID) -> None:
         """Delete password by UUID"""
@@ -84,3 +83,14 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
         """Count all passwords"""
         statement = select(func.count()).select_from(PasswordTable)
         return self._session.exec(statement).one()
+
+    @staticmethod
+    def _to_entity(row: PasswordTable) -> Password:
+        return Password(
+            id=row.id,
+            name=row.name,
+            encrypted_value=row.encrypted_value,
+            folder=row.folder,
+            login=row.login,
+            url=row.url,
+        )
