@@ -2,15 +2,7 @@ name: Helm Integration Test
 
 on:
   workflow_dispatch:
-  # Ce test construit les images backend et frontend et déploie le chart : ni
-  # l'extension, ni la documentation, ni l'outillage de dev ne l'alimentent.
   pull_request:
-    paths-ignore:
-      - "extension/**"
-      - "docs/**"
-      - "media/**"
-      - "dev/**"
-      - "*.md"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -23,7 +15,46 @@ permissions:
   contents: read
 
 jobs:
+  # This test builds the backend and frontend images and deploys the chart:
+  # the extension, the docs and the dev tooling do not feed into it. The
+  # filter lives in a job, not in `paths-ignore`: a workflow that never runs
+  # leaves the required `helm-integration` check pending forever.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - name: Detect backend, frontend or chart changes
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ -z "$PR_NUMBER" ]]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
+          if grep -qvE '^(extension|docs|media|dev)/|^[^/]+\.md$' <<< "$files"; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The environment is only an approval gate: asking before the build avoids
+  # building and scanning images that may never be deployed.
+  approve:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    environment: helm-integration
+    steps:
+      - run: echo "Helm integration approved"
+
   build:
+    needs: approve
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -81,12 +112,21 @@ jobs:
           retention-days: 1
 
   helm-integration:
-    needs: build
+    needs: [changes, build]
+    # A skipped job satisfies a required check, so this one is skipped only
+    # when there is nothing to test. It runs and fails when the approval is
+    # rejected, the build fails, or the change detection itself fails.
+    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
     timeout-minutes: 10
     runs-on: ubuntu-latest
-    environment: helm-integration
 
     steps:
+      - name: Require approval and build
+        if: needs.build.result != 'success'
+        run: |
+          echo "::error::Approval rejected or image build failed (build: ${{ needs.build.result }})"
+          exit 1
+
       # ── Checkout ──────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v7
