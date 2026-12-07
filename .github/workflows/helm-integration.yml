@@ -2,8 +2,8 @@ name: Helm Integration Test
 
 on:
   workflow_dispatch:
-  # Ce test construit les images backend et frontend et déploie le chart : ni
-  # l'extension, ni la documentation, ni l'outillage de dev ne l'alimentent.
+  # This test builds the backend and frontend images and deploys the chart:
+  # the extension, the docs and the dev tooling do not feed into it.
   pull_request:
     paths-ignore:
       - "extension/**"
@@ -23,7 +23,16 @@ permissions:
   contents: read
 
 jobs:
+  # The environment is only an approval gate: asking before the build avoids
+  # building and scanning images that may never be deployed.
+  approve:
+    runs-on: ubuntu-latest
+    environment: helm-integration
+    steps:
+      - run: echo "Helm integration approved"
+
   build:
+    needs: approve
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -82,11 +91,19 @@ jobs:
 
   helm-integration:
     needs: build
+    # A skipped job satisfies a required check, so this one must run and fail
+    # when the approval is rejected or the build fails.
+    if: ${{ !cancelled() }}
     timeout-minutes: 10
     runs-on: ubuntu-latest
-    environment: helm-integration
 
     steps:
+      - name: Require approval and build
+        if: needs.build.result != 'success'
+        run: |
+          echo "::error::Approval rejected or image build failed (build: ${{ needs.build.result }})"
+          exit 1
+
       # ── Checkout ──────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v7
