@@ -359,9 +359,10 @@ jobs:
           helm uninstall le-coffre -n le-coffre-ci 2>/dev/null || true
           kubectl delete namespace le-coffre-ci 2>/dev/null || true
 
-  # The only required check. `always()` rather than `!cancelled()`: a skipped
-  # job satisfies a required check, so this one must also run, and fail, when
-  # the run is cancelled.
+  # This workflow's only required check. `always()` rather than `!cancelled()`:
+  # a skipped job satisfies a required check, so this one must also run, and
+  # fail, when the run is cancelled. A new job only blocks merges once listed
+  # in `needs`.
   helm-gate:
     needs: [changes, approve, build, helm-integration]
     if: always()

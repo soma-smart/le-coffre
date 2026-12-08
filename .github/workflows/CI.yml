@@ -447,10 +447,11 @@ jobs:
             kill $FASTAPI_PID 2>/dev/null || true
           fi
 
-  # The only required check. `always()` rather than `!cancelled()`: a skipped
-  # job satisfies a required check, so this one must also run, and fail, when
-  # the run is cancelled. No CI job is ever skipped on purpose, so anything
-  # but success fails. A new job only blocks merges once listed in `needs`.
+  # This workflow's only required check. `always()` rather than `!cancelled()`:
+  # a skipped job satisfies a required check, so this one must also run, and
+  # fail, when the run is cancelled. No CI job is ever skipped on purpose, so
+  # anything but success fails. A new job only blocks merges once listed in
+  # `needs`.
   ci-gate:
     needs: [front-ci, extension-ci, back-ci, back-ci-no-monitoring, openapi-sync-check]
     if: always()
