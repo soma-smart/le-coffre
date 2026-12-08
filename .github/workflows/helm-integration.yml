@@ -18,7 +18,7 @@ jobs:
   # This test builds the backend and frontend images and deploys the chart:
   # the extension, the docs and the dev tooling do not feed into it. The
   # filter lives in a job, not in `paths-ignore`: a workflow that never runs
-  # leaves the required `helm-integration` check pending forever.
+  # leaves the required check pending forever.
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -112,21 +112,11 @@ jobs:
           retention-days: 1
 
   helm-integration:
-    needs: [changes, build]
-    # A skipped job satisfies a required check, so this one is skipped only
-    # when there is nothing to test. It runs and fails when the approval is
-    # rejected, the build fails, or the change detection itself fails.
-    if: ${{ !cancelled() && needs.changes.outputs.app != 'false' }}
+    needs: build
     timeout-minutes: 10
     runs-on: ubuntu-latest
 
     steps:
-      - name: Require approval and build
-        if: needs.build.result != 'success'
-        run: |
-          echo "::error::Approval rejected or image build failed (build: ${{ needs.build.result }})"
-          exit 1
-
       # ── Checkout ──────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -368,3 +358,27 @@ jobs:
           # Remove Helm release
           helm uninstall le-coffre -n le-coffre-ci 2>/dev/null || true
           kubectl delete namespace le-coffre-ci 2>/dev/null || true
+
+  # The only required check. `always()` rather than `!cancelled()`: a skipped
+  # job satisfies a required check, so this one must also run, and fail, when
+  # the run is cancelled.
+  helm-gate:
+    needs: [changes, approve, build, helm-integration]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          APP: ${{ needs.changes.outputs.app }}
+          HELM_INTEGRATION: ${{ needs.helm-integration.result }}
+        run: |
+          echo "app=$APP, results: $RESULTS"
+          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* ]]; then
+            echo "::error::A job failed or was cancelled"
+            exit 1
+          fi
+          if [[ "$APP" != "false" && "$HELM_INTEGRATION" != "success" ]]; then
+            echo "::error::Helm integration was needed but did not succeed"
+            exit 1
+          fi
