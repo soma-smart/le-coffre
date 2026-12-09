@@ -19,32 +19,32 @@
     "package": "./scripts/package.sh"
   },
   "dependencies": {
-    "vue": "3.5.45",
+    "vue": "3.5.47",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
     "@tsconfig/node22": "22.0.7",
-    "@types/chrome": "0.3.7",
+    "@types/chrome": "0.3.9",
     "@types/jsdom": "28.0.1",
-    "@types/node": "25.9.9",
-    "@vitejs/plugin-vue": "6.0.11",
+    "@types/node": "25.9.12",
+    "@vitejs/plugin-vue": "6.1.1",
     "@vitest/eslint-plugin": "1.6.28",
     "@vue/eslint-config-prettier": "10.2.0",
     "@vue/eslint-config-typescript": "14.9.0",
     "@vue/test-utils": "2.6.0",
     "@vue/tsconfig": "0.9.1",
-    "eslint": "10.15.0",
-    "eslint-plugin-vue": "10.12.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-vue": "10.13.0",
     "jiti": "2.7.0",
     "jsdom": "29.1.1",
     "npm-run-all2": "8.0.4",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vite": "8.4.0",
+    "vite": "8.4.1",
     "vitest": "4.1.12",
-    "vue-tsc": "3.3.14"
+    "vue-tsc": "3.4.0"
   },
   "overrides": {
     "@vue/server-renderer": "3.5.44",

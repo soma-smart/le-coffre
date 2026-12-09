@@ -1,6 +1,8 @@
 name: CI
 
-# Documentation seule : rien ici ne la lit (les tests ne lisent ni docs/, ni media/, ni les .md de la racine).
+# Docs-only pushes to main skip CI: nothing here reads docs/, media/ or the
+# root .md files. Pull requests always run it, since a workflow that never runs
+# leaves the required ci-gate check pending forever.
 on:
   push:
     branches:
@@ -10,10 +12,6 @@ on:
       - "media/**"
       - "*.md"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "media/**"
-      - "*.md"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -447,4 +445,24 @@ jobs:
         run: |
           if [ -n "$FASTAPI_PID" ]; then
             kill $FASTAPI_PID 2>/dev/null || true
+          fi
+
+  # This workflow's only required check. `always()` rather than `!cancelled()`:
+  # a skipped job satisfies a required check, so this one must also run, and
+  # fail, when the run is cancelled. No CI job is ever skipped on purpose, so
+  # anything but success fails. A new job only blocks merges once listed in
+  # `needs`.
+  ci-gate:
+    needs: [front-ci, extension-ci, back-ci, back-ci-no-monitoring, openapi-sync-check]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e 'any(.[]; .result != "success")' > /dev/null; then
+            echo "::error::A CI job did not succeed"
+            exit 1
           fi
