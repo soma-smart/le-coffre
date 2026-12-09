@@ -261,15 +261,14 @@ def get_rate_limit_window_seconds() -> int:
     return int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60"))
 
 
-def get_rate_limit_trusted_proxies() -> set[str]:
-    """Comma-separated TCP peer IPs whose X-Forwarded-For header is trusted.
+def get_rate_limit_trusted_proxies() -> str:
+    """Comma-separated TCP peer IPs or CIDR ranges whose X-Forwarded-For header is trusted.
 
-    Default: loopback only (``127.0.0.1,::1``), which covers the standard
-    single-nginx reverse-proxy setup.  Multi-hop topologies (CDN → nginx →
-    backend, K8s ingress) must expand this list.
+    Default: loopback only (``127.0.0.1,::1``), which covers nginx on the same
+    host. A proxy in another container or pod (the bundled docker-compose, a
+    K8s ingress) must be listed. Parsed by ``security.client_ip.TrustedProxies``.
     """
-    raw = os.environ.get("RATE_LIMIT_TRUSTED_PROXIES", "127.0.0.1,::1")
-    return {entry.strip() for entry in raw.split(",") if entry.strip()}
+    return os.environ.get("RATE_LIMIT_TRUSTED_PROXIES", "127.0.0.1,::1")
 
 
 def get_rate_limit_trusted_proxy_hops() -> int:

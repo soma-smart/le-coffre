@@ -15,6 +15,11 @@ name: le-coffre
 #   cp .env.example .env
 #   # Set JWT_SECRET_KEY, APP_BASE_URL in .env — DATABASE_URL is set automatically
 #   docker compose --profile postgres up -d
+#
+# The backend trusts the X-Forwarded-For of any private address, so it can
+# rate-limit each client on its own address rather than all of them on the
+# proxy's. It publishes no port: only this project's containers and the host
+# reach it. Attach no other container to this project's network.
 
 services:
   # ---------------------------------------------------------------------------
@@ -49,6 +54,9 @@ services:
   backend:
     image: ghcr.io/soma-smart/le-coffre-backend:latest
     env_file: .env
+    environment:
+      # Kept when set in .env, even empty (trust no proxy).
+      RATE_LIMIT_TRUSTED_PROXIES: ${RATE_LIMIT_TRUSTED_PROXIES-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
     depends_on:
       postgres:
         condition: service_healthy

@@ -40,7 +40,7 @@ uv run fastapi dev src/main.py --host 0.0.0.0
 | `RATE_LIMIT_USER_MAX_REQUESTS` | No | Per-authenticated-user bucket | `300` |
 | `RATE_LIMIT_UNAUTH_MAX_REQUESTS` | No | Per-IP bucket for unauthenticated callers | `30` |
 | `RATE_LIMIT_AUTH_MAX_REQUESTS` | No | Per-IP volume floor on `/api/auth/login` only | `100` |
-| `RATE_LIMIT_TRUSTED_PROXIES` | No | Comma-separated TCP peer IPs whose `X-Forwarded-For` is trusted | `127.0.0.1,::1` |
+| `RATE_LIMIT_TRUSTED_PROXIES` | No | Comma-separated TCP peer IPs or CIDR ranges whose `X-Forwarded-For` is trusted | `127.0.0.1,::1` |
 | `RATE_LIMIT_TRUSTED_PROXY_HOPS` | No | Number of trusted proxy hops between client and backend | `1` |
 | `LOGIN_MAX_FAILED_ATTEMPTS` | No | Consecutive failed logins before an account is locked | `5` |
 | `LOGIN_LOCKOUT_SECONDS` | No | Duration in seconds an account stays locked | `300` |

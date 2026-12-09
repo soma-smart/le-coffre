@@ -8,8 +8,6 @@ from config import (
     get_extension_token_inactivity_seconds,
     get_extension_token_lifetime_seconds,
     get_max_active_service_accounts_per_group,
-    get_rate_limit_trusted_proxies,
-    get_rate_limit_trusted_proxy_hops,
     get_session_max_lifetime_seconds,
 )
 from identity_access_management_context.adapters.primary.private_api import (
@@ -854,8 +852,8 @@ def get_rotate_service_account_token_usecase(
 def get_client_ip(request: Request) -> str:
     return resolve_client_ip(
         request,
-        trusted_proxies=get_rate_limit_trusted_proxies(),
-        hops=get_rate_limit_trusted_proxy_hops(),
+        trusted_proxies=request.app.state.rate_limit_trusted_proxies,
+        hops=request.app.state.rate_limit_trusted_proxy_hops,
     )
 
 
