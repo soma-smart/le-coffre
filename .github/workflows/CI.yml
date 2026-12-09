@@ -2,7 +2,8 @@ name: CI
 
 # Docs-only pushes to main skip CI: nothing here reads docs/, media/ or the
 # root .md files. Pull requests always run it, since a workflow that never runs
-# leaves the required ci-gate check pending forever.
+# leaves the required ci-gate check pending forever. The Helm integration test
+# runs from here too (see the `helm` job), so ci-gate covers everything.
 on:
   push:
     branches:
@@ -447,13 +448,21 @@ jobs:
             kill $FASTAPI_PID 2>/dev/null || true
           fi
 
-  # This workflow's only required check. `always()` rather than `!cancelled()`:
-  # a skipped job satisfies a required check, so this one must also run, and
-  # fail, when the run is cancelled. No CI job is ever skipped on purpose, so
-  # anything but success fails. A new job only blocks merges once listed in
-  # `needs`.
+  # A called workflow can only use the permissions its caller grants.
+  helm:
+    uses: ./.github/workflows/helm-integration.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  # The single required check: it runs last, after CI and the Helm test.
+  # `always()` rather than `!cancelled()`: a skipped job satisfies a required
+  # check, so this one must also run, and fail, when the run is cancelled. No
+  # job here is ever skipped on purpose (the Helm workflow succeeds when its
+  # test is not needed), so anything but success fails. A new job only blocks
+  # merges once listed in `needs`.
   ci-gate:
-    needs: [front-ci, extension-ci, back-ci, back-ci-no-monitoring, openapi-sync-check]
+    needs: [front-ci, extension-ci, back-ci, back-ci-no-monitoring, openapi-sync-check, helm]
     if: always()
     runs-on: ubuntu-latest
     steps:
