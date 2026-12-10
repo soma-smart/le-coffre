@@ -16,6 +16,7 @@ from password_management_context.application.commands import (
 from password_management_context.application.services import (
     OneTimeLinkAuditAssembler,
     PasswordOwnershipService,
+    PasswordReadAccessService,
 )
 from password_management_context.application.use_cases import (
     ConsumeOneTimeLinkUseCase,
@@ -247,6 +248,60 @@ def test_my_listing_hides_the_names_of_a_password_i_can_no_longer_read(
     assert mine.group_name is None
     assert seen_by_admin.password_name == "Prod DB"
     assert seen_by_admin.group_name == "Platform team"
+
+
+def test_my_listing_resolves_access_in_bulk_and_once_per_group(
+    create_use_case,
+    one_time_link_repository,
+    audit_assembler,
+    time_gateway,
+    password_repository,
+    password_permissions_repository,
+    group_access_gateway,
+    owned_password,
+):
+    """A page holds up to 200 links: access must not cost queries per row."""
+    for index in range(3):
+        password_id = uuid4()
+        password_repository.save(Password.create(id=password_id, name=f"DB {index}", encrypted_value="encrypted(x)"))
+        password_permissions_repository.set_owner(GROUP_ID, password_id)
+        _issue(create_use_case, user_id=ALICE, password_id=password_id)
+    permissions = CountingPermissionsRepository(password_permissions_repository)
+    groups = CountingGroupAccessGateway(group_access_gateway)
+    use_case = ListMyOneTimeLinksUseCase(
+        one_time_link_repository, audit_assembler, time_gateway, PasswordReadAccessService(permissions, groups)
+    )
+
+    use_case.execute(ListMyOneTimeLinksCommand(requesting_principal_id=ALICE))
+
+    assert permissions.single_lookups == 0
+    assert groups.lookups_per_group == {GROUP_ID: 1}
+
+
+class CountingPermissionsRepository:
+    def __init__(self, inner):
+        self._inner = inner
+        self.single_lookups = 0
+
+    def list_all_permissions_for(self, password_id):
+        self.single_lookups += 1
+        return self._inner.list_all_permissions_for(password_id)
+
+    def list_all_permissions_for_bulk(self, password_ids):
+        return self._inner.list_all_permissions_for_bulk(password_ids)
+
+
+class CountingGroupAccessGateway:
+    def __init__(self, inner):
+        self._inner = inner
+        self.lookups_per_group: dict[UUID, int] = {}
+
+    def is_principal_owner_of_group(self, principal_id, group_id):
+        self.lookups_per_group[group_id] = self.lookups_per_group.get(group_id, 0) + 1
+        return self._inner.is_principal_owner_of_group(principal_id, group_id)
+
+    def is_principal_member_of_group(self, principal_id, group_id):
+        return self._inner.is_principal_member_of_group(principal_id, group_id)
 
 
 # ── Admin revocation ──────────────────────────────────────────────────

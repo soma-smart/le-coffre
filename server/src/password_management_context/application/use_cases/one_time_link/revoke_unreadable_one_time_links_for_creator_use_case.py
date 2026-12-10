@@ -1,5 +1,4 @@
 import logging
-from uuid import UUID
 
 from password_management_context.application.commands import RevokeUnreadableOneTimeLinksForCreatorCommand
 from password_management_context.application.gateways import OneTimeLinkRepository
@@ -36,15 +35,14 @@ class RevokeUnreadableOneTimeLinksForCreatorUseCase(TracedUseCase):
             command.creator_id, now, include_inactive=False, limit=live_count
         )
 
-        readable: dict[UUID, bool] = {}
-        revoked = 0
-        for link in links:
-            if link.password_id not in readable:
-                readable[link.password_id] = self.password_read_access_service.can_read(
-                    command.creator_id, link.password_id, now
-                )
-            if not readable[link.password_id] and self.one_time_link_repository.revoke(link.id, now):
-                revoked += 1
+        readable = self.password_read_access_service.readable_among(
+            command.creator_id, (link.password_id for link in links), now
+        )
+        revoked = sum(
+            1
+            for link in links
+            if link.password_id not in readable and self.one_time_link_repository.revoke(link.id, now)
+        )
 
         if revoked:
             logger.info(

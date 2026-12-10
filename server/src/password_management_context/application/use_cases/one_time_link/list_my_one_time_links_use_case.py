@@ -56,10 +56,10 @@ class ListMyOneTimeLinksUseCase(TracedUseCase):
     def _hide_names_out_of_reach(
         self, items: list[OneTimeLinkAuditItemResponse], principal_id: UUID, now: datetime
     ) -> list[OneTimeLinkAuditItemResponse]:
-        readable = {
-            password_id: self.password_read_access_service.can_read(principal_id, password_id, now)
-            for password_id in {item.password_id for item in items}
-        }
+        readable = self.password_read_access_service.readable_among(
+            principal_id, (item.password_id for item in items), now
+        )
         return [
-            item if readable[item.password_id] else replace(item, password_name=None, group_name=None) for item in items
+            item if item.password_id in readable else replace(item, password_name=None, group_name=None)
+            for item in items
         ]
