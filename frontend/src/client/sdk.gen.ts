@@ -702,7 +702,9 @@ export const searchUsersUsersSearchGet = <ThrowOnError extends boolean = false>(
  *
  * - **Authentication**: Requires authentication via access_token cookie
  *
- * Returns status code 204 (No Content) on successful deletion.
+ * Returns status code 204 (No Content) on successful deletion, or 409 when the user
+ * is the only owner of groups still in use: make someone else an owner of these
+ * groups first. Groups that are not in use are deleted along with their last owner.
  */
 export const deleteUserUsersUserIdDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteUserUsersUserIdDeleteData, ThrowOnError>): RequestResult<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError>({
     security: [{
@@ -1014,7 +1016,7 @@ export const createGroupGroupsPost = <ThrowOnError extends boolean = false>(opti
  * - **group_id**: ID of the group (path parameter)
  * - **user_id**: ID of the user to add as a member
  * - **Authorization**: Bearer token required (access_token cookie)
- * - **Permission**: Only group owners can add members
+ * - **Permission**: Group owners and administrators can add members
  *
  * The user will be added as a regular member (not an owner).
  * Cannot add members to personal groups.

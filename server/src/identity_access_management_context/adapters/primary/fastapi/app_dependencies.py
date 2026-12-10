@@ -322,6 +322,7 @@ def get_delete_user_usecase(
     service_account_revocation_service: ServiceAccountRevocationService = Depends(
         get_service_account_revocation_service
     ),
+    group_usage_gateway: GroupUsageGateway = Depends(get_group_usage_gateway),
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -335,6 +336,7 @@ def get_delete_user_usecase(
         time_provider,
         auth_session_repository,
         service_account_revocation_service,
+        group_usage_gateway,
     )
 
 
