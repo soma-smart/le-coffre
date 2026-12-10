@@ -4,6 +4,7 @@ from .password_credential import PasswordCredential
 from .pkce_challenge import S256, PkceChallenge, PkceVerifier
 from .raw_password import MIN_PASSWORD_LENGTH, RawPassword
 from .refresh_token import RefreshToken
+from .service_account_token_inactivity import ServiceAccountTokenInactivity
 from .sso_credential import SSOCredential
 from .token_credential import TokenCredential
 
@@ -13,6 +14,7 @@ __all__ = [
     "RawPassword",
     "MIN_PASSWORD_LENGTH",
     "RefreshToken",
+    "ServiceAccountTokenInactivity",
     "TokenCredential",
     "PairingUserCode",
     "PkceChallenge",

@@ -85,6 +85,18 @@ def _positive_int(name: str, default: str) -> int:
     return value
 
 
+def _non_negative_int(name: str, default: str) -> int:
+    """Read an integer setting where 0 turns something off."""
+    raw = os.environ.get(name, default)
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise ValueError(f"{name} must be a non-negative integer, got {raw!r}") from error
+    if value < 0:
+        raise ValueError(f"{name} must be a non-negative integer, got {value}")
+    return value
+
+
 def get_extension_token_lifetime_seconds() -> int:
     """Absolute lifetime of a browser-extension token. Default 30 days.
 
@@ -356,3 +368,13 @@ def get_smtp_tls_mode() -> str:
 def get_max_active_service_accounts_per_group() -> int:
     """How many service accounts may be active at once in one group. Default 10."""
     return int(os.environ.get("MAX_ACTIVE_SERVICE_ACCOUNTS_PER_GROUP", "10"))
+
+
+def get_service_account_token_inactivity_seconds() -> int:
+    """How long a service account's token may go unused before it stops working. Default 180 days.
+
+    0 turns the limit off. Read on every authentication, so a change applies to
+    tokens already issued. Rotating the token gives an expired account a
+    working one again.
+    """
+    return _non_negative_int("SERVICE_ACCOUNT_TOKEN_INACTIVITY_DAYS", "180") * 86400

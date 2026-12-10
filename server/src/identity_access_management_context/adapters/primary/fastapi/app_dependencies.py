@@ -8,6 +8,7 @@ from config import (
     get_extension_token_inactivity_seconds,
     get_extension_token_lifetime_seconds,
     get_max_active_service_accounts_per_group,
+    get_service_account_token_inactivity_seconds,
     get_session_max_lifetime_seconds,
 )
 from identity_access_management_context.adapters.primary.private_api import (
@@ -800,6 +801,9 @@ def get_create_service_account_usecase(
 
 def get_list_service_accounts_usecase(
     service_account_repository: ServiceAccountRepository = Depends(get_service_account_repository),
+    token_credential_record_repository: TokenCredentialRecordRepository = Depends(
+        get_token_credential_record_repository
+    ),
     permission_service: ServiceAccountPermissionService = Depends(get_service_account_permission_service),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     service_account_event_repository: ServiceAccountEventRepository = Depends(get_service_account_event_repository),
@@ -810,6 +814,7 @@ def get_list_service_accounts_usecase(
 ):
     return ListServiceAccountsUseCase(
         service_account_repository,
+        token_credential_record_repository,
         permission_service,
         event_publisher,
         service_account_event_repository,
@@ -818,6 +823,7 @@ def get_list_service_accounts_usecase(
         group_repository,
         group_member_repository,
         get_max_active_service_accounts_per_group(),
+        get_service_account_token_inactivity_seconds(),
     )
 
 

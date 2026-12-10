@@ -75,7 +75,7 @@ class CreateServiceAccountUseCase(
         account = ServiceAccount.create(group_id=command.group_id, name=name)
         self._repository.create((account,))
         self._token_credential_record_repository.create(
-            (TokenCredentialRecord(principal_id=account.id, token_hash=token.hash),)
+            (TokenCredentialRecord(principal_id=account.id, token_hash=token.hash, last_used_at=now),)
         )
 
         event = ServiceAccountCreatedEvent(

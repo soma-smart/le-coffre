@@ -75,7 +75,9 @@ class FakeTokenCredentialRecordRepository(TokenCredentialRecordRepository):
         wanted = set(principal_ids)
         return [c for c in self.credential_records if c.principal_id in wanted]
 
-    def replace_token_hashes(self, token_hashes: Iterable[str], new_token_hashes: Iterable[str]) -> None:
+    def replace_token_hashes(
+        self, token_hashes: Iterable[str], new_token_hashes: Iterable[str], issued_at: datetime
+    ) -> None:
         new_token_hash_by_old = dict(zip(token_hashes, new_token_hashes, strict=True))
         stored = {c.token_hash for c in self.credential_records}
         # Refused whole, as the SQL adapter does.
@@ -84,8 +86,7 @@ class FakeTokenCredentialRecordRepository(TokenCredentialRecordRepository):
         for credential_record in self.credential_records:
             if credential_record.token_hash in new_token_hash_by_old:
                 credential_record.token_hash = new_token_hash_by_old[credential_record.token_hash]
-                if credential_record.max_idle is None:
-                    credential_record.last_used_at = None
+                credential_record.last_used_at = issued_at
 
     def get_by_token_hash(self, token_hash: str) -> TokenCredentialRecord | None:
         return next((c for c in self.credential_records if c.token_hash == token_hash), None)

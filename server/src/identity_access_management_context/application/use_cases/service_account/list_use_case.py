@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from typing import override
 from uuid import UUID, uuid4
 
@@ -8,6 +9,7 @@ from identity_access_management_context.application.gateways import (
     GroupRepository,
     ServiceAccountEventRepository,
     ServiceAccountRepository,
+    TokenCredentialRecordRepository,
     UserRepository,
 )
 from identity_access_management_context.application.responses import (
@@ -15,7 +17,9 @@ from identity_access_management_context.application.responses import (
     ServiceAccountSummaryResponse,
 )
 from identity_access_management_context.application.services import ServiceAccountPermissionService
+from identity_access_management_context.domain.entities import ServiceAccount
 from identity_access_management_context.domain.events import ServiceAccountsListedEvent
+from identity_access_management_context.domain.value_objects import ServiceAccountTokenInactivity
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.domain.services import AdminPermissionChecker
 
@@ -29,10 +33,13 @@ class ListServiceAccountsUseCase(
     _group_repository: GroupRepository
     _group_member_repository: GroupMemberRepository
     _max_active_accounts: int
+    _token_credential_record_repository: TokenCredentialRecordRepository
+    _inactivity: ServiceAccountTokenInactivity
 
     def __init__(
         self,
         service_account_repository: ServiceAccountRepository,
+        token_credential_record_repository: TokenCredentialRecordRepository,
         permission_service: ServiceAccountPermissionService,
         event_publisher: DomainEventPublisher,
         service_account_event_repository: ServiceAccountEventRepository,
@@ -41,6 +48,7 @@ class ListServiceAccountsUseCase(
         group_repository: GroupRepository,
         group_member_repository: GroupMemberRepository,
         max_active_accounts: int,
+        service_account_token_inactivity_seconds: int,
     ):
         super().__init__(
             service_account_repository,
@@ -53,6 +61,8 @@ class ListServiceAccountsUseCase(
         self._group_repository = group_repository
         self._group_member_repository = group_member_repository
         self._max_active_accounts = max_active_accounts
+        self._token_credential_record_repository = token_credential_record_repository
+        self._inactivity = ServiceAccountTokenInactivity.from_seconds(service_account_token_inactivity_seconds)
 
     def _readable_group_ids(self, command: ListServiceAccountsCommand) -> Sequence[UUID]:
         """Return the groups this listing covers, refusing one the caller cannot manage."""
@@ -65,6 +75,17 @@ class ListServiceAccountsUseCase(
             return [group.id for group in self._group_repository.get_all()]
 
         return self._group_member_repository.get_group_ids_owned_by(command.requesting_user.user_id)
+
+    def _expiry_deadlines(self, accounts: Sequence[ServiceAccount]) -> dict[UUID, datetime]:
+        """When each active account stops authenticating unless used before, for those that ever will."""
+        active_ids = [account.id for account in accounts if account.is_active]
+        deadlines: dict[UUID, datetime] = {}
+        for record in self._token_credential_record_repository.list_by_principal_ids(active_ids):
+            deadline = self._inactivity.deadline(record.last_used_at)
+            if deadline is not None:
+                # The latest one: an account works as long as any of its tokens does.
+                deadlines[record.principal_id] = max(deadline, deadlines.get(record.principal_id, deadline))
+        return deadlines
 
     @override
     def _execute(
@@ -83,6 +104,9 @@ class ListServiceAccountsUseCase(
             user = self._user_repository.get_by_id(creator_id)
             display_names[creator_id] = user.name if user is not None else None
 
+        now = self._time_provider.get_current_time()
+        deadlines = self._expiry_deadlines(accounts)
+
         summaries = tuple(
             ServiceAccountSummaryResponse(
                 id=account.id,
@@ -94,6 +118,8 @@ class ListServiceAccountsUseCase(
                 revoked_at=account.revoked_at,
                 last_rotated_at=fact.last_rotated_at,
                 last_used_at=account.last_used_at,
+                expires_if_unused_at=deadlines.get(account.id),
+                idle_expired=account.id in deadlines and now >= deadlines[account.id],
             )
             for account, fact in zip(accounts, facts, strict=True)
         )

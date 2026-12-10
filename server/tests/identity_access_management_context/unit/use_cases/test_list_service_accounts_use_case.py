@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,6 +14,7 @@ from identity_access_management_context.application.use_cases import (
 from identity_access_management_context.domain.entities import Group, ServiceAccount, User
 from identity_access_management_context.domain.events import ServiceAccountTokenRotatedEvent
 from identity_access_management_context.domain.exceptions import UserNotOwnerOfGroupException
+from identity_access_management_context.domain.value_objects import TokenCredential
 from shared_kernel.domain.entities import AuthenticatedUser
 
 NOW = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -23,6 +24,7 @@ OWNER_ID = UUID("00000000-0000-0000-0000-0000000000a1")
 MEMBER_ID = UUID("00000000-0000-0000-0000-0000000000a2")
 
 MAX_ACTIVE = 3
+INACTIVITY = timedelta(days=180)
 
 
 @pytest.fixture
@@ -60,8 +62,9 @@ def create_use_case(
 
 
 @pytest.fixture
-def use_case(
+def build_use_case(
     service_account_repository,
+    token_credential_record_repository,
     service_account_permission_service,
     event_publisher,
     service_account_event_repository,
@@ -70,17 +73,31 @@ def use_case(
     group_repository,
     group_member_repository,
 ):
-    return ListServiceAccountsUseCase(
-        service_account_repository,
-        service_account_permission_service,
-        event_publisher,
-        service_account_event_repository,
-        time_provider,
-        user_repository,
-        group_repository,
-        group_member_repository,
-        MAX_ACTIVE,
-    )
+    def build(inactivity: timedelta = INACTIVITY):
+        return ListServiceAccountsUseCase(
+            service_account_repository,
+            token_credential_record_repository,
+            service_account_permission_service,
+            event_publisher,
+            service_account_event_repository,
+            time_provider,
+            user_repository,
+            group_repository,
+            group_member_repository,
+            MAX_ACTIVE,
+            int(inactivity.total_seconds()),
+        )
+
+    return build
+
+
+@pytest.fixture
+def use_case(build_use_case):
+    return build_use_case()
+
+
+def created_token_hash(created) -> str:
+    return TokenCredential(value=created.token).hash
 
 
 def _list(use_case, user, group_id=GROUP_ID):
@@ -128,6 +145,65 @@ def test_given_a_used_and_rotated_account_when_listing_then_its_last_use_and_rot
 
     assert (summary.last_rotated_at, summary.last_used_at) == (LATER, LATER)
     assert summary.created_at == NOW, "a rotation is not a creation"
+
+
+def test_given_a_new_account_when_listing_then_it_tells_when_its_token_expires_if_unused(
+    create_use_case, use_case, owner, groups
+):
+    create_use_case.execute(CreateServiceAccountCommand(requesting_user=owner, group_id=GROUP_ID, name="nightly"))
+
+    summary = _list(use_case, owner).items[0]
+
+    assert (summary.expires_if_unused_at, summary.idle_expired) == (NOW + INACTIVITY, False)
+
+
+def test_given_a_used_account_when_listing_then_its_expiry_counts_from_the_last_use(
+    create_use_case, use_case, owner, groups, token_credential_record_repository
+):
+    created = create_use_case.execute(
+        CreateServiceAccountCommand(requesting_user=owner, group_id=GROUP_ID, name="nightly")
+    )
+    token_credential_record_repository.touch_last_used(created_token_hash(created), LATER, timedelta(minutes=5))
+
+    summary = _list(use_case, owner).items[0]
+
+    assert summary.expires_if_unused_at == LATER + INACTIVITY
+
+
+def test_given_an_account_unused_past_the_limit_when_listing_then_it_shows_as_expired(
+    create_use_case, use_case, owner, groups, time_provider
+):
+    create_use_case.execute(CreateServiceAccountCommand(requesting_user=owner, group_id=GROUP_ID, name="nightly"))
+    time_provider.set_current_time(NOW + INACTIVITY)
+
+    summary = _list(use_case, owner).items[0]
+
+    assert (summary.expires_if_unused_at, summary.idle_expired) == (NOW + INACTIVITY, True)
+
+
+def test_given_the_limit_turned_off_when_listing_then_no_account_expires(
+    create_use_case, build_use_case, owner, groups, time_provider
+):
+    create_use_case.execute(CreateServiceAccountCommand(requesting_user=owner, group_id=GROUP_ID, name="nightly"))
+    time_provider.set_current_time(NOW + INACTIVITY)
+
+    summary = _list(build_use_case(inactivity=timedelta(0)), owner).items[0]
+
+    assert (summary.expires_if_unused_at, summary.idle_expired) == (None, False)
+
+
+def test_given_a_revoked_account_when_listing_then_it_has_no_expiry(
+    create_use_case, use_case, owner, groups, service_account_repository, time_provider
+):
+    created = create_use_case.execute(
+        CreateServiceAccountCommand(requesting_user=owner, group_id=GROUP_ID, name="nightly")
+    )
+    service_account_repository.revoke([created.id], LATER)
+    time_provider.set_current_time(NOW + INACTIVITY)
+
+    summary = _list(use_case, owner).items[0]
+
+    assert (summary.expires_if_unused_at, summary.idle_expired) == (None, False)
 
 
 def test_given_a_revoked_account_when_listing_then_it_appears_with_its_status(

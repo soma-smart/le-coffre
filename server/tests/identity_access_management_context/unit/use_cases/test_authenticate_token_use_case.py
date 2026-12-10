@@ -12,10 +12,11 @@ from identity_access_management_context.domain.value_objects import TokenCredent
 from shared_kernel.domain.exceptions import CredentialAuthenticationError
 
 COARSENING = timedelta(minutes=5)
+INACTIVITY = timedelta(days=180)
 
 
 @pytest.fixture
-def use_case(
+def build_use_case(
     principal_repository,
     token_credential_record_repository,
     event_publisher,
@@ -23,19 +24,28 @@ def use_case(
     time_provider,
     service_account_repository,
 ):
-    return AuthenticateTokenUseCase(
-        TokenAuthenticator(
-            principal_repository=principal_repository,
-            token_credential_record_repository=token_credential_record_repository,
-            time_provider=time_provider,
-        ),
-        token_credential_record_repository,
-        service_account_repository,
-        event_publisher,
-        admin_event_repository,
-        time_provider,
-        int(COARSENING.total_seconds()),
-    )
+    def build(inactivity: timedelta = INACTIVITY):
+        return AuthenticateTokenUseCase(
+            TokenAuthenticator(
+                principal_repository=principal_repository,
+                token_credential_record_repository=token_credential_record_repository,
+                time_provider=time_provider,
+            ),
+            token_credential_record_repository,
+            service_account_repository,
+            event_publisher,
+            admin_event_repository,
+            time_provider,
+            int(COARSENING.total_seconds()),
+            int(inactivity.total_seconds()),
+        )
+
+    return build
+
+
+@pytest.fixture
+def use_case(build_use_case):
+    return build_use_case()
 
 
 @pytest.fixture
@@ -99,30 +109,107 @@ def test_given_a_token_when_authenticating_then_its_use_is_recorded(
     assert record.last_used_at == issued_at + COARSENING
 
 
-def _service_account_with_token(service_account_repository, token_credential_record_repository):
+def _service_account_with_token(service_account_repository, token_credential_record_repository, issued_at):
     account = ServiceAccount.create(group_id=uuid4(), name="nightly-backup")
     service_account_repository.create([account])
     token = TokenCredential.generate()
     # As CreateServiceAccountUseCase issues it.
-    token_credential_record_repository.create([TokenCredentialRecord(principal_id=account.id, token_hash=token.hash)])
+    token_credential_record_repository.create(
+        [TokenCredentialRecord(principal_id=account.id, token_hash=token.hash, last_used_at=issued_at)]
+    )
     return account, token
 
 
 def test_given_a_service_account_never_used_when_its_token_authenticates_then_the_account_records_its_last_use(
     use_case, service_account_repository, token_credential_record_repository, time_provider
 ):
-    account, token = _service_account_with_token(service_account_repository, token_credential_record_repository)
-    assert account.last_used_at is None
+    # Moments after issuance: the token's own date is too recent to be rewritten.
+    issued_at = time_provider.get_current_time()
+    account, token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, issued_at
+    )
+    time_provider.set_current_time(issued_at + COARSENING / 2)
 
     use_case.execute(AuthenticateTokenCommand(token=token.value))
 
-    assert account.last_used_at == time_provider.get_current_time()
+    assert account.last_used_at == issued_at + COARSENING / 2
+
+
+def test_given_a_service_account_token_unused_for_the_whole_limit_when_authenticating_then_it_is_refused(
+    use_case, service_account_repository, token_credential_record_repository, admin_event_repository, time_provider
+):
+    issued_at = time_provider.get_current_time()
+    account, token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, issued_at
+    )
+    time_provider.set_current_time(issued_at + INACTIVITY)
+
+    with pytest.raises(TokenAuthenticationError) as error:
+        use_case.execute(AuthenticateTokenCommand(token=token.value))
+
+    assert error.value.reason == "unusable_token"
+    (entry,) = admin_event_repository.events
+    assert entry["event_data"]["principal_id"] == str(account.id)
+    assert account.last_used_at is None, "a refused token is not a use"
+
+
+def test_given_a_service_account_token_used_just_within_the_limit_when_authenticating_then_it_is_accepted(
+    use_case, service_account_repository, token_credential_record_repository, time_provider
+):
+    issued_at = time_provider.get_current_time()
+    account, token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, issued_at
+    )
+    time_provider.set_current_time(issued_at + INACTIVITY - timedelta(seconds=1))
+
+    assert use_case.execute(AuthenticateTokenCommand(token=token.value)).principal_id == account.id
+
+
+def test_given_a_used_service_account_token_when_the_limit_passes_since_its_issuance_then_it_still_works(
+    use_case, service_account_repository, token_credential_record_repository, time_provider
+):
+    """The clock runs from the last use, not from issuance."""
+    issued_at = time_provider.get_current_time()
+    account, token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, issued_at
+    )
+    time_provider.set_current_time(issued_at + INACTIVITY / 2)
+    use_case.execute(AuthenticateTokenCommand(token=token.value))
+    time_provider.set_current_time(issued_at + INACTIVITY + timedelta(days=1))
+
+    assert use_case.execute(AuthenticateTokenCommand(token=token.value)).principal_id == account.id
+
+
+def test_given_the_limit_turned_off_when_an_old_service_account_token_authenticates_then_it_is_accepted(
+    build_use_case, service_account_repository, token_credential_record_repository, time_provider
+):
+    issued_at = time_provider.get_current_time()
+    account, token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, issued_at
+    )
+    time_provider.set_current_time(issued_at + INACTIVITY * 3)
+
+    response = build_use_case(inactivity=timedelta(0)).execute(AuthenticateTokenCommand(token=token.value))
+
+    assert response.principal_id == account.id
+
+
+def test_given_a_user_token_with_no_idle_limit_of_its_own_when_long_unused_then_the_service_account_limit_ignores_it(
+    use_case, user, token_credential_record_repository, time_provider
+):
+    issued_at = time_provider.get_current_time()
+    token = token_credential_record_repository.issue(user.id, issued_at, expires_at=None, max_idle=None)
+    time_provider.set_current_time(issued_at + INACTIVITY * 2)
+
+    assert use_case.execute(AuthenticateTokenCommand(token=token.value)).principal_id == user.id
 
 
 def test_given_a_service_account_used_moments_ago_when_its_token_authenticates_again_then_nothing_is_rewritten(
     use_case, service_account_repository, token_credential_record_repository, time_provider
 ):
-    account, token = _service_account_with_token(service_account_repository, token_credential_record_repository)
+    account, token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, time_provider.get_current_time()
+    )
     first_use = time_provider.get_current_time()
     use_case.execute(AuthenticateTokenCommand(token=token.value))
     time_provider.set_current_time(first_use + COARSENING / 2)
@@ -137,11 +224,15 @@ def test_given_a_rotated_token_when_the_new_one_authenticates_moments_later_then
 ):
     # The owner checks that the token they just handed out works: the coarsening
     # window of the old token must not hide the new token's first use.
-    account, old_token = _service_account_with_token(service_account_repository, token_credential_record_repository)
     first_use = time_provider.get_current_time()
+    account, old_token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, first_use - COARSENING
+    )
     use_case.execute(AuthenticateTokenCommand(token=old_token.value))
     new_token = TokenCredential.generate()
-    token_credential_record_repository.replace_token_hashes([old_token.hash], [new_token.hash])
+    token_credential_record_repository.replace_token_hashes(
+        [old_token.hash], [new_token.hash], first_use + COARSENING / 4
+    )
     time_provider.set_current_time(first_use + COARSENING / 2)
 
     use_case.execute(AuthenticateTokenCommand(token=new_token.value))
@@ -150,15 +241,22 @@ def test_given_a_rotated_token_when_the_new_one_authenticates_moments_later_then
 
 
 def test_given_a_rotation_during_a_request_of_the_old_token_when_its_use_is_recorded_then_nothing_is_marked_used(
-    use_case, service_account_repository, token_credential_record_repository, monkeypatch
+    use_case, service_account_repository, token_credential_record_repository, time_provider, monkeypatch
 ):
     """The new token must not look used, to its owner, before anyone presented it."""
-    account, old_token = _service_account_with_token(service_account_repository, token_credential_record_repository)
+    issued_at = time_provider.get_current_time()
+    account, old_token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, issued_at
+    )
+    rotated_at = issued_at + COARSENING / 2
+    time_provider.set_current_time(rotated_at)
     touch_last_used = token_credential_record_repository.touch_last_used
 
     def rotate_then_touch(*args):
         # The rotation commits after the old token was checked, before its use is written.
-        token_credential_record_repository.replace_token_hashes([old_token.hash], [TokenCredential.generate().hash])
+        token_credential_record_repository.replace_token_hashes(
+            [old_token.hash], [TokenCredential.generate().hash], rotated_at
+        )
         return touch_last_used(*args)
 
     monkeypatch.setattr(token_credential_record_repository, "touch_last_used", rotate_then_touch)
@@ -166,7 +264,7 @@ def test_given_a_rotation_during_a_request_of_the_old_token_when_its_use_is_reco
     use_case.execute(AuthenticateTokenCommand(token=old_token.value))
 
     (record,) = token_credential_record_repository.list_by_principal_id(account.id)
-    assert (record.last_used_at, account.last_used_at) == (None, None)
+    assert (record.last_used_at, account.last_used_at) == (rotated_at, None)
 
 
 @pytest.mark.parametrize(
@@ -183,7 +281,7 @@ def test_given_recording_the_use_fails_when_authenticating_then_the_caller_is_st
     repository,
     write,
 ):
-    account, token = _service_account_with_token(service_account_repository, token_credential_record_repository)
+    account, token = _service_account_with_token(service_account_repository, token_credential_record_repository, None)
 
     def fail(*_args):
         # As a database error does, with the statement's parameters.

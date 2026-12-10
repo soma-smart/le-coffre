@@ -9,7 +9,7 @@ from fastapi.security.utils import get_authorization_scheme_param
 from sqlmodel import Session
 from starlette.requests import Request
 
-from config import get_extension_last_used_coarsening_seconds
+from config import get_extension_last_used_coarsening_seconds, get_service_account_token_inactivity_seconds
 from identity_access_management_context.adapters.secondary.sql import (
     SqlIamEventRepository,
     SQLPrincipalRepository,
@@ -154,6 +154,7 @@ def get_authenticate_token_usecase(
         SqlIamEventRepository(session),
         request.app.state.time_provider,
         get_extension_last_used_coarsening_seconds(),
+        get_service_account_token_inactivity_seconds(),
     )
 
 
