@@ -167,7 +167,8 @@
         "serviceAccounts": {
           "type": "object",
           "properties": {
-            "maxActivePerGroup": { "type": "integer", "minimum": 1 }
+            "maxActivePerGroup": { "type": "integer", "minimum": 1 },
+            "tokenInactivityDays": { "type": "integer", "minimum": 0 }
           }
         },
         "logging": {

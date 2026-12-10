@@ -33,6 +33,8 @@ class ServiceAccountSummary(BaseModel):
     revoked_at: datetime | None
     last_rotated_at: datetime | None
     last_used_at: datetime | None
+    expires_if_unused_at: datetime | None
+    idle_expired: bool
 
 
 class ListServiceAccounts(BaseModel):
@@ -68,6 +70,10 @@ def list_service_accounts(
 
     `last_used_at` is null for an account whose token never authenticated. Compare
     it with `last_rotated_at` to tell whether the current token was used yet.
+
+    `expires_if_unused_at` is when an active account stops authenticating unless
+    used before, null when it never will. `idle_expired` tells it already has:
+    rotating its token gives it a working one.
     """
     try:
         command = ListServiceAccountsCommand(
@@ -87,6 +93,8 @@ def list_service_accounts(
                     revoked_at=item.revoked_at,
                     last_rotated_at=item.last_rotated_at,
                     last_used_at=item.last_used_at,
+                    expires_if_unused_at=item.expires_if_unused_at,
+                    idle_expired=item.idle_expired,
                 )
                 for item in response.items
             ],

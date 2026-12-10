@@ -513,6 +513,24 @@ function usageLabel(account: ServiceAccount): { text: string; exact?: string } {
               usageLabel(account).text
             }}</span>
             <span
+              v-if="account.idleExpired && isActive(account)"
+              class="ml-2"
+              data-testid="expiry-label"
+              >{{ t('components.serviceAccountsModal.idleExpiredLabel') }}</span
+            >
+            <span
+              v-else-if="account.expiresIfUnusedAt && isActive(account)"
+              class="ml-2"
+              :title="formatAbsoluteTime(account.expiresIfUnusedAt)"
+              data-testid="expiry-label"
+            >
+              {{
+                t('components.serviceAccountsModal.expiresIfUnusedLabel', {
+                  relative: formatRelativeTime(account.expiresIfUnusedAt),
+                })
+              }}
+            </span>
+            <span
               v-if="account.revokedAt"
               class="ml-2"
               :title="formatAbsoluteTime(account.revokedAt)"

@@ -16,10 +16,13 @@ def _credential_record(principal_id=None, token=None) -> TokenCredentialRecord:
     return TokenCredentialRecord(principal_id=principal_id or uuid4(), token_hash=token.hash)
 
 
+ROTATED_AT = datetime(2026, 11, 2, 9, 30, tzinfo=UTC)
+
+
 def _rotate(repository, token_hashes) -> list[str]:
     """Replace each hash with a fresh token's, as the rotate use case does, and return the new tokens."""
     new_tokens = [TokenCredential.generate() for _ in token_hashes]
-    repository.replace_token_hashes(token_hashes, [token.hash for token in new_tokens])
+    repository.replace_token_hashes(token_hashes, [token.hash for token in new_tokens], ROTATED_AT)
     return [token.value for token in new_tokens]
 
 
@@ -52,7 +55,7 @@ def test_given_a_credential_when_rotating_it_then_only_the_new_token_is_found(
 
     new_hash = TokenCredential(new_token).hash
     assert sql_token_credential_record_repository.get_by_token_hash(new_hash) == TokenCredentialRecord(
-        id=old.id, principal_id=old.principal_id, token_hash=new_hash
+        id=old.id, principal_id=old.principal_id, token_hash=new_hash, last_used_at=ROTATED_AT
     )
     assert sql_token_credential_record_repository.get_by_token_hash(old.token_hash) is None
 
@@ -234,10 +237,14 @@ def test_given_a_principal_at_its_limit_when_creating_within_it_then_only_unusab
     assert sql_token_credential_record_repository.get_by_id(refused.id) is None
 
 
-def test_given_a_used_credential_when_rotating_it_then_the_new_token_is_not_used_yet(
-    sql_token_credential_record_repository, session
+@pytest.mark.parametrize("last_used_at", [None, NOW])
+def test_given_a_credential_when_rotating_it_then_the_new_token_is_last_used_at_its_issuance(
+    sql_token_credential_record_repository, session, last_used_at
 ):
-    old = TokenCredentialRecord(principal_id=uuid4(), token_hash=TokenCredential.generate().hash, last_used_at=NOW)
+    """Whatever the old token's use, the new one starts its idle clock afresh."""
+    old = TokenCredentialRecord(
+        principal_id=uuid4(), token_hash=TokenCredential.generate().hash, last_used_at=last_used_at
+    )
     untouched = TokenCredentialRecord(
         principal_id=uuid4(), token_hash=TokenCredential.generate().hash, last_used_at=NOW
     )
@@ -246,23 +253,8 @@ def test_given_a_used_credential_when_rotating_it_then_the_new_token_is_not_used
     _rotate(sql_token_credential_record_repository, [old.token_hash])
     session.expunge_all()
 
-    assert sql_token_credential_record_repository.get_by_id(old.id).last_used_at is None
+    assert sql_token_credential_record_repository.get_by_id(old.id).last_used_at == ROTATED_AT
     assert sql_token_credential_record_repository.get_by_id(untouched.id).last_used_at == NOW
-
-
-def test_given_a_credential_with_an_idle_limit_when_rotating_it_then_its_idle_clock_keeps_running(
-    sql_token_credential_record_repository, session
-):
-    """Cleared, the date would keep the new token from ever going idle until its first use."""
-    record = TokenCredentialRecord(
-        principal_id=uuid4(), token_hash=TokenCredential.generate().hash, last_used_at=NOW, max_idle=timedelta(days=14)
-    )
-    sql_token_credential_record_repository.create([record])
-
-    _rotate(sql_token_credential_record_repository, [record.token_hash])
-    session.expunge_all()
-
-    assert sql_token_credential_record_repository.get_by_id(record.id).last_used_at == NOW
 
 
 def test_given_a_token_replaced_since_it_was_checked_when_touching_it_then_its_replacement_is_not_marked_used(
@@ -275,4 +267,4 @@ def test_given_a_token_replaced_since_it_was_checked_when_touching_it_then_its_r
 
     assert not sql_token_credential_record_repository.touch_last_used(record.token_hash, NOW, timedelta(minutes=5))
     session.expunge_all()
-    assert sql_token_credential_record_repository.get_by_id(record.id).last_used_at is None
+    assert sql_token_credential_record_repository.get_by_id(record.id).last_used_at == ROTATED_AT

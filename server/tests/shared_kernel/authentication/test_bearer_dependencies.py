@@ -70,6 +70,7 @@ def client(service_account_and_token, admin_event_repository):
         admin_event_repository,
         time_provider,
         300,
+        180 * 86400,
     )
 
     def validate(command):

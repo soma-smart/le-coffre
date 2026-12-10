@@ -150,6 +150,9 @@ config:
     # How many service accounts may be active at once in one group.
     # Revoked accounts stay listed but do not count towards it.
     maxActivePerGroup: 10
+    # Days a token may go unused before it stops working; rotating it gives
+    # the account a working one again. 0 turns the limit off.
+    tokenInactivityDays: 180
 
   # Monitoring — OpenTelemetry OTLP export.
   # To enable, set enabled: true and configure the endpoint and service name.

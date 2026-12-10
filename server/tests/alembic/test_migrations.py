@@ -9,6 +9,7 @@ import inspect
 import json
 import os
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -1075,3 +1076,56 @@ def test_non_null_folder_migration_trims_folders_and_moves_empty_ones_to_the_roo
         tab_blank_id: "default",
         tab_padded_id: "Work",
     }
+
+
+IDLE_CLOCK_REVISION = "e448bca31aa3"
+"""Revision starting every service account token's idle clock at the upgrade."""
+
+
+def test_idle_clock_migration_dates_every_service_account_token_at_the_upgrade(alembic_config, temp_database):
+    """Used long ago or never, a service account token restarts its clock. A user's token keeps its date."""
+    database_url, _ = temp_database
+    tokens = {
+        "service_account": ["2025-01-01 12:00:00", None],
+        "user": ["2026-11-30 08:00:00"],
+    }
+
+    command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
+    engine = create_engine(database_url)
+    with engine.begin() as conn:
+        for kind, uses in tokens.items():
+            principal_id = uuid4().hex
+            conn.execute(
+                text("INSERT INTO iam__principal (id, kind) VALUES (:id, :kind)"), {"id": principal_id, "kind": kind}
+            )
+            for last_used_at in uses:
+                credential_id = uuid4().hex
+                conn.execute(
+                    text("INSERT INTO iam__credential (id, kind, principal_id) VALUES (:id, 'token', :principal_id)"),
+                    {"id": credential_id, "principal_id": principal_id},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO iam__credential__token (credential_id, token_hash, last_used_at) "
+                        "VALUES (:id, :hash, :last_used_at)"
+                    ),
+                    {"id": credential_id, "hash": f"hash-{credential_id}", "last_used_at": last_used_at},
+                )
+    engine.dispose()
+
+    before = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    command.upgrade(alembic_config, IDLE_CLOCK_REVISION)
+    engine = create_engine(database_url)
+    with engine.connect() as conn:
+        dates = conn.execute(
+            text(
+                "SELECT p.kind, t.last_used_at FROM iam__credential__token t "
+                "JOIN iam__credential c ON c.id = t.credential_id JOIN iam__principal p ON p.id = c.principal_id"
+            )
+        ).all()
+    engine.dispose()
+
+    service_account_dates = [datetime.fromisoformat(d) for kind, d in dates if kind == "service_account"]
+    assert len(service_account_dates) == 2
+    assert all(before <= d <= datetime.now(UTC).replace(tzinfo=None) for d in service_account_dates)
+    assert [d for kind, d in dates if kind == "user"] == ["2026-11-30 08:00:00"]

@@ -21,6 +21,8 @@ function summary(overrides: Record<string, unknown> = {}) {
     revoked_at: null,
     last_rotated_at: null,
     last_used_at: null,
+    expires_if_unused_at: null,
+    idle_expired: false,
     ...overrides,
   }
 }
@@ -54,6 +56,31 @@ describe('BackendServiceAccountRepository', () => {
     expect(page.accounts.map((a) => [a.lastUsedAt, a.lastRotatedAt])).toEqual([
       ['2026-03-01T12:00:00Z', '2026-02-01T12:00:00Z'],
       [null, null],
+    ])
+  })
+
+  it('maps when each account expires if unused, and whether it already has', async () => {
+    list.mockResolvedValue({
+      data: {
+        items: [
+          summary({ expires_if_unused_at: '2026-07-01T12:00:00Z' }),
+          summary({
+            id: 'account-2',
+            expires_if_unused_at: '2026-01-01T12:00:00Z',
+            idle_expired: true,
+          }),
+        ],
+        active: 2,
+        max_active: 10,
+      },
+      response: { status: 200 },
+    })
+
+    const page = await repository.listForGroup('group-1')
+
+    expect(page.accounts.map((a) => [a.expiresIfUnusedAt, a.idleExpired])).toEqual([
+      ['2026-07-01T12:00:00Z', false],
+      ['2026-01-01T12:00:00Z', true],
     ])
   })
 

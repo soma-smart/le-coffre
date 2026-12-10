@@ -47,6 +47,7 @@
     },
     "serviceAccountStatus": {
       "active": "active",
+      "expired": "expired",
       "revoked": "revoked"
     },
     "eventTypes": {
@@ -802,7 +803,9 @@
       "creatorDeleted": "a deleted user",
       "lastUsedLabel": "· used {relative}",
       "neverUsedLabel": "· never used",
-      "newTokenNeverUsedLabel": "· new token never used"
+      "newTokenNeverUsedLabel": "· new token never used",
+      "expiresIfUnusedLabel": "· expires {relative} if unused",
+      "idleExpiredLabel": "· unused for too long, renew its token to use it again"
     },
     "serviceAccountConnectionGuide": {
       "title": "Connect an automation",

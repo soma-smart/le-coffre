@@ -1256,6 +1256,10 @@ export const listGroupEventsGroupsGroupIdEventsGet = <ThrowOnError extends boole
  *
  * `last_used_at` is null for an account whose token never authenticated. Compare
  * it with `last_rotated_at` to tell whether the current token was used yet.
+ *
+ * `expires_if_unused_at` is when an active account stops authenticating unless
+ * used before, null when it never will. `idle_expired` tells it already has:
+ * rotating its token gives it a working one.
  */
 export const listServiceAccountsIamServiceAccountsGet = <ThrowOnError extends boolean = false>(options?: Options<ListServiceAccountsIamServiceAccountsGetData, ThrowOnError>): RequestResult<ListServiceAccountsIamServiceAccountsGetResponses, ListServiceAccountsIamServiceAccountsGetErrors, ThrowOnError> => (options?.client ?? client).get<ListServiceAccountsIamServiceAccountsGetResponses, ListServiceAccountsIamServiceAccountsGetErrors, ThrowOnError>({
     security: [{

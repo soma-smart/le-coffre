@@ -45,6 +45,7 @@ uv run fastapi dev src/main.py --host 0.0.0.0
 | `LOGIN_MAX_FAILED_ATTEMPTS` | No | Consecutive failed logins before an account is locked | `5` |
 | `LOGIN_LOCKOUT_SECONDS` | No | Duration in seconds an account stays locked | `300` |
 | `MAX_ACTIVE_SERVICE_ACCOUNTS_PER_GROUP` | No | Service accounts that may be active at once in one group | `10` |
+| `SERVICE_ACCOUNT_TOKEN_INACTIVITY_DAYS` | No | Days a service account's token may go unused before it stops working, `0` for never | `180` |
 
 ## Optional: monitoring (OpenTelemetry)
 

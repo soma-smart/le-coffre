@@ -22,6 +22,10 @@ export interface ServiceAccount {
   revokedAt: string | null
   lastUsedAt: string | null
   lastRotatedAt: string | null
+  /** When an active account stops authenticating unless used before; null if it never will. */
+  expiresIfUnusedAt: string | null
+  /** Unused for too long, by the server's clock: renewing its token brings it back. */
+  idleExpired: boolean
 }
 
 export interface CreatedServiceAccount {
@@ -51,27 +55,29 @@ export interface ServiceAccountPage {
   maxActive: number
 }
 
-export type ServiceAccountStatus = 'active' | 'revoked'
+export type ServiceAccountStatus = 'active' | 'expired' | 'revoked'
 
 /** The server rejects a longer name with a 400. */
 export const SERVICE_ACCOUNT_NAME_MAX_LENGTH = 100
 
-/**
- * Reads the lifecycle state of an account. Unlike a one-time link, nothing
- * expires here: an account is usable until somebody revokes it.
- */
+/** Reads the lifecycle state of an account. An expired one is unused for too long, not revoked. */
 export function statusOf(account: ServiceAccount): ServiceAccountStatus {
-  return account.revokedAt ? 'revoked' : 'active'
+  if (account.revokedAt) return 'revoked'
+  return account.idleExpired ? 'expired' : 'active'
 }
 
-/** Only an active account can still be rotated or revoked. */
+/**
+ * Whether the account can still be rotated or revoked. An expired account is,
+ * and counts towards the group's cap: renewing its token brings it back.
+ */
 export function isActive(account: ServiceAccount): boolean {
-  return statusOf(account) === 'active'
+  return statusOf(account) !== 'revoked'
 }
 
 /** PrimeVue Tag severity for an account's lifecycle state. */
-export function severityForStatus(status: ServiceAccountStatus): 'success' | 'secondary' {
-  return status === 'active' ? 'success' : 'secondary'
+export function severityForStatus(status: ServiceAccountStatus): 'success' | 'warn' | 'secondary' {
+  if (status === 'active') return 'success'
+  return status === 'expired' ? 'warn' : 'secondary'
 }
 
 export type ServiceAccountUsage =

@@ -25,6 +25,8 @@ function account(overrides: Partial<ServiceAccount> = {}): ServiceAccount {
     revokedAt: null,
     lastUsedAt: null,
     lastRotatedAt: null,
+    expiresIfUnusedAt: null,
+    idleExpired: false,
     ...overrides,
   }
 }
@@ -45,12 +47,25 @@ describe('service account status', () => {
     expect(isActive(revoked)).toBe(false)
   })
 
-  it('stays active whatever its age, since nothing expires', () => {
+  it('stays active whatever its age, as long as it is used', () => {
     expect(isActive(account({ createdAt: '2001-01-01T00:00:00Z' }))).toBe(true)
+  })
+
+  it('is expired once unused for too long, yet can still be renewed or revoked', () => {
+    const expired = account({ idleExpired: true })
+    expect(statusOf(expired)).toBe('expired')
+    expect(isActive(expired)).toBe(true)
+  })
+
+  it('is revoked rather than expired once revoked', () => {
+    expect(statusOf(account({ idleExpired: true, revokedAt: '2026-02-01T12:00:00Z' }))).toBe(
+      'revoked',
+    )
   })
 
   it('maps each status onto a Tag severity', () => {
     expect(severityForStatus('active')).toBe('success')
+    expect(severityForStatus('expired')).toBe('warn')
     expect(severityForStatus('revoked')).toBe('secondary')
   })
 })
