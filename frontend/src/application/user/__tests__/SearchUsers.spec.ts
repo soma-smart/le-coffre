@@ -26,7 +26,9 @@ describe('SearchUsersUseCase', () => {
 
     const results = await new SearchUsersUseCase(repo).execute({ query: 'jdo' })
 
-    expect(results.map((u) => u.id)).toEqual(['u1'])
+    expect(results).toEqual([
+      { id: 'u1', username: 'jdoe', name: 'Jane Doe', email: 'jdoe@example.com' },
+    ])
   })
 
   it('returns an empty list when nothing matches', async () => {

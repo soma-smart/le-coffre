@@ -681,6 +681,9 @@ export const updateUserPasswordUsersMePasswordPut = <ThrowOnError extends boolea
  *
  * Search users whose id, name or username contains the given term.
  *
+ * Each result carries the user's email: names are not unique, the email tells
+ * two namesakes apart.
+ *
  * - **q**: Search term, at least 3 characters
  *
  * - **Authentication**: Requires authentication via access_token cookie

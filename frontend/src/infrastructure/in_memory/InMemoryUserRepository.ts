@@ -78,7 +78,7 @@ export class InMemoryUserRepository implements UserRepository {
           u.name.toLowerCase().includes(needle) ||
           u.username.toLowerCase().includes(needle),
       )
-      .map((u) => ({ id: u.id, username: u.username, name: u.name }))
+      .map((u) => ({ id: u.id, username: u.username, name: u.name, email: u.email }))
   }
 
   async create(input: CreateUserInput): Promise<string> {

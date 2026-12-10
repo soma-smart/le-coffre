@@ -21,14 +21,16 @@ export interface User {
 
 /**
  * Minimal shape returned by the user-search endpoint. Deliberately not a
- * subset of User via optional fields — search doesn't know a user's
- * email, roles or SSO status, so it must not be handed out as a full User
- * with those fields faked (empty email, no roles, isSso: false).
+ * subset of User via optional fields: search doesn't know a user's roles or
+ * SSO status, so it must not be handed out as a full User with those fields
+ * faked (no roles, isSso: false). It carries the email, which tells two
+ * namesakes apart.
  */
 export interface SearchUser {
   id: string
   username: string
   name: string
+  email: string
 }
 
 export const ADMIN_ROLE = 'admin'
