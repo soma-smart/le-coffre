@@ -1,8 +1,7 @@
 from collections.abc import Sequence
-from datetime import datetime
 from uuid import UUID
 
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from identity_access_management_context.adapters.secondary.sql.model.iam_event import (
     IamEventTable,
@@ -66,15 +65,29 @@ class SqlServiceAccountEventRepository(SQLBaseRepository, ServiceAccountEventRep
                 )
             ).all()
         }
-        # Folded here rather than grouped in SQL: the latest row also names who issued the token.
-        last_rotation: dict[str, tuple[datetime, UUID | None]] = {}
-        for account_id, occurred_on, actor_principal_id in self._session.exec(
-            select(account_id_column, IamEventTable.occurred_on, IamEventTable.actor_principal_id).where(
-                IamEventTable.event_type == _TOKEN_ROTATED_EVENT_TYPE, is_wanted
+        # Only the latest rotation per account: its date, and its actor as the token's issuer.
+        ranked_rotations = (
+            select(
+                account_id_column.label("account_id"),
+                IamEventTable.occurred_on,
+                IamEventTable.actor_principal_id,
+                func.row_number()
+                .over(partition_by=account_id_column, order_by=IamEventTable.occurred_on.desc())
+                .label("recency"),
             )
-        ).all():
-            if account_id not in last_rotation or occurred_on > last_rotation[account_id][0]:
-                last_rotation[account_id] = (occurred_on, actor_principal_id)
+            .where(IamEventTable.event_type == _TOKEN_ROTATED_EVENT_TYPE, is_wanted)
+            .subquery()
+        )
+        last_rotation = {
+            account_id: (occurred_on, actor_principal_id)
+            for account_id, occurred_on, actor_principal_id in self._session.exec(
+                select(
+                    ranked_rotations.c.account_id,
+                    ranked_rotations.c.occurred_on,
+                    ranked_rotations.c.actor_principal_id,
+                ).where(ranked_rotations.c.recency == 1)
+            ).all()
+        }
 
         # One slot per requested id, empty where no event was found.
         ordered_facts = []
