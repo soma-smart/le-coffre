@@ -389,3 +389,43 @@ def test_given_the_user_already_logs_in_with_the_new_email_when_switching_to_it_
     assert user_repository.get_by_id(alice).email == "alice@home.fr"
     emails = {c.email for c in password_credential_record_repository.list_by_principal_id(alice)}
     assert emails == {"alice@old.fr", "alice@home.fr"}
+
+
+def test_given_the_email_of_another_user_in_another_case_when_updating_then_it_is_refused(
+    use_case: UpdateUserUseCase,
+    user_repository: FakeUserRepository,
+):
+    alice, bob = uuid4(), uuid4()
+    user_repository.save(User(id=alice, username="alice", email="alice@example.com", name="Alice"))
+    user_repository.save(User(id=bob, username="bob", email="bob@example.com", name="Bob"))
+
+    with pytest.raises(EmailAlreadyUsedException):
+        _change_email(use_case, alice, "Bob@Example.com")
+
+    assert user_repository.get_by_id(alice).email == "alice@example.com"
+
+
+def test_given_only_the_case_of_its_own_email_when_updating_then_the_email_and_login_stay_as_they_are(
+    use_case: UpdateUserUseCase,
+    user_repository: FakeUserRepository,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+):
+    alice = _alice_with_password(user_repository, password_credential_record_repository, email="alice@old.fr")
+
+    _change_email(use_case, alice, "ALICE@Old.fr")
+
+    assert user_repository.get_by_id(alice).email == "alice@old.fr"
+    assert [c.email for c in password_credential_record_repository.list_by_principal_id(alice)] == ["alice@old.fr"]
+
+
+def test_given_a_new_email_in_mixed_case_when_updating_then_it_and_the_login_are_stored_in_lower_case(
+    use_case: UpdateUserUseCase,
+    user_repository: FakeUserRepository,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+):
+    alice = _alice_with_password(user_repository, password_credential_record_repository, email="alice@old.fr")
+
+    _change_email(use_case, alice, " Alice@New.FR ")
+
+    assert user_repository.get_by_id(alice).email == "alice@new.fr"
+    assert [c.email for c in password_credential_record_repository.list_by_principal_id(alice)] == ["alice@new.fr"]

@@ -8,6 +8,7 @@ from identity_access_management_context.application.gateways import (
     AuthSessionRepository,
     GroupMemberRepository,
     GroupRepository,
+    PasswordCredentialRecordRepository,
     PasswordHashingGateway,
     SsoConfigurationRepository,
     SSOCredentialRecordRepository,
@@ -31,7 +32,7 @@ from identity_access_management_context.application.services.authentication.sso_
 from identity_access_management_context.domain.entities import SSOCredentialRecord, User
 from identity_access_management_context.domain.events import SsoLoginEvent
 from identity_access_management_context.domain.exceptions import EmailAlreadyUsedException
-from identity_access_management_context.domain.value_objects import SSOCredential
+from identity_access_management_context.domain.value_objects import EmailAddress, SSOCredential
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 from shared_kernel.domain.exceptions import OrphanedCredentialError, UnknownCredentialError
@@ -54,6 +55,7 @@ class SsoLoginUseCase(TracedUseCase):
         sso_authenticator: SSOAuthenticator,
         sso_credential_record_repository: SSOCredentialRecordRepository,
         user_repository: UserRepository,
+        password_credential_record_repository: PasswordCredentialRecordRepository,
         auth_session_repository: AuthSessionRepository,
         password_hashing_gateway: PasswordHashingGateway,
         token_gateway: TokenGateway,
@@ -69,6 +71,7 @@ class SsoLoginUseCase(TracedUseCase):
         self._sso_authenticator = sso_authenticator
         self._sso_credential_record_repository = sso_credential_record_repository
         self._user_repository = user_repository
+        self._password_credential_record_repository = password_credential_record_repository
         self._auth_session_repository = auth_session_repository
         self._password_hashing_gateway = password_hashing_gateway
         self._token_gateway = token_gateway
@@ -112,18 +115,23 @@ class SsoLoginUseCase(TracedUseCase):
                 )
             else:
                 is_new_user = True
+                email = EmailAddress(sso_user_from_provider.email).value
 
                 # Never linked automatically: whoever controls this email at the
                 # provider would otherwise take over the existing account and what
                 # it can read. An administrator has to sort it out.
-                if self._user_repository.get_by_email(sso_user_from_provider.email) is not None:
-                    raise EmailAlreadyUsedException(sso_user_from_provider.email)
+                # Nor an email another account logs in with: it would show one account and sign in the other.
+                if (
+                    self._user_repository.get_by_email(email) is not None
+                    or self._password_credential_record_repository.get_by_email(email) is not None
+                ):
+                    raise EmailAlreadyUsedException(email)
 
                 user_management_service = UserManagementService(self._user_repository, self._password_hashing_gateway)
                 user = user_management_service.create_user(
                     user_id=uuid4(),
-                    email=sso_user_from_provider.email,
-                    username=sso_user_from_provider.email.split("@")[0],
+                    email=email,
+                    username=email.split("@")[0],
                     name=sso_user_from_provider.display_name,
                 )
                 UserCreationService.create_personal_group_and_set_ownership(

@@ -506,7 +506,7 @@ watch(
         <template #option="slotProps">
           <div class="flex flex-col">
             <span class="font-semibold">{{ slotProps.option.name }}</span>
-            <span class="text-sm text-muted-color">{{ slotProps.option.username }}</span>
+            <span class="text-sm text-muted-color">{{ slotProps.option.email }}</span>
           </div>
         </template>
       </AutoComplete>

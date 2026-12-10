@@ -272,3 +272,22 @@ def test_given_a_step_failing_after_the_admin_is_created_when_registering_then_n
 
     monkeypatch.setattr(target, method, original)
     assert use_case.execute(command) == user_id
+
+
+def test_given_an_email_in_mixed_case_when_registering_the_admin_then_it_is_stored_in_lower_case(
+    use_case: RegisterAdminWithPasswordUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+):
+    user_id = uuid4()
+
+    use_case.execute(
+        RegisterAdminWithPasswordCommand(
+            id=user_id, email=" Admin@LeCoffre.com", password="securepass12345!", display_name="Admin"
+        )
+    )
+
+    saved_user = user_repository.get_by_id(user_id)
+    assert (saved_user.email, saved_user.username) == ("admin@lecoffre.com", "admin")
+    (saved_credential,) = password_credential_record_repository.list_by_principal_id(user_id)
+    assert saved_credential.email == "admin@lecoffre.com"

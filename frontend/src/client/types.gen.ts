@@ -1372,6 +1372,10 @@ export type SearchUserResponse = {
      * Name
      */
     name: string;
+    /**
+     * Email
+     */
+    email: string;
 };
 
 /**
