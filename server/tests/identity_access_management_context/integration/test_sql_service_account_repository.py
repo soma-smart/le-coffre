@@ -2,13 +2,16 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
+from sqlalchemy.dialects import postgresql
 
 from identity_access_management_context.adapters.secondary.sql import (
     PrincipalKind,
     PrincipalTable,
+    SqlGroupRepository,
 )
 from identity_access_management_context.application.gateways import CannotRevokeServiceAccount
-from identity_access_management_context.domain.entities import ServiceAccount
+from identity_access_management_context.domain.entities import Group, ServiceAccount
 
 NOW = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 LATER = datetime(2026, 2, 1, 12, 0, 0, tzinfo=UTC)
@@ -157,15 +160,39 @@ def test_given_other_accounts_when_recording_a_use_then_only_that_account_change
     assert [a.last_used_at for a in sql_service_account_repository.get_by_ids([used.id, other.id])] == [NOW, None]
 
 
-# count_active_for_update: SQLite ignores FOR UPDATE, so this checks the count only.
-# The lock itself only holds against PostgreSQL, like count_owners_for_update.
-def test_given_active_and_revoked_accounts_when_counting_for_update_then_only_the_groups_active_ones_count(
-    sql_service_account_repository,
-):
+# count_active_for_update. SQLite ignores FOR UPDATE: the count is checked by running it, and the
+# lock by reading the statement compiled for PostgreSQL, where it takes effect.
+def _persisted_group(session):
     group_id = uuid4()
+    SqlGroupRepository(session).save_group(Group(id=group_id, name="Platform", is_personal=False))
+    return group_id
+
+
+def test_given_active_and_revoked_accounts_when_counting_for_update_then_only_the_groups_active_ones_count(
+    sql_service_account_repository, session
+):
+    group_id = _persisted_group(session)
     revoked = _account(group_id, "revoked")
     sql_service_account_repository.create([_account(group_id, "a"), _account(group_id, "b"), revoked])
     sql_service_account_repository.create([_account(uuid4(), "elsewhere")])
     sql_service_account_repository.revoke([revoked.id], NOW)
 
     assert sql_service_account_repository.count_active_for_update(group_id) == 2
+
+
+def test_given_a_group_without_accounts_when_counting_for_update_then_its_row_is_locked(
+    sql_service_account_repository, session
+):
+    """The group row, not the account rows: a group with no active account still has something to lock."""
+    group_id = _persisted_group(session)
+    statements = []
+    event.listen(session, "do_orm_execute", lambda state: statements.append(state.statement))
+
+    assert sql_service_account_repository.count_active_for_update(group_id) == 0
+
+    locking = [
+        compiled
+        for compiled in (statement.compile(dialect=postgresql.dialect()) for statement in statements)
+        if 'FROM "Group"' in str(compiled) and "FOR UPDATE" in str(compiled)
+    ]
+    assert [list(compiled.params.values()) for compiled in locking] == [[group_id]]
