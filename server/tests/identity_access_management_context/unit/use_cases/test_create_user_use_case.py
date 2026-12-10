@@ -256,3 +256,32 @@ def test_given_an_email_used_to_sign_in_by_another_user_when_creating_a_user_sho
 
     with pytest.raises(EmailAlreadyUsedException):
         use_case.execute(_create_command("signin@example.com"))
+
+
+def test_given_an_email_in_mixed_case_when_creating_a_user_then_it_is_stored_trimmed_in_lower_case(
+    use_case: CreateUserUseCase,
+    user_repository: FakeUserRepository,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    user_event_repository,
+):
+    command = _create_command(" Bob@Example.COM ")
+
+    use_case.execute(command)
+
+    assert user_repository.get_by_id(command.id).email == "bob@example.com"
+    (credential_record,) = password_credential_record_repository.list_by_principal_id(command.id)
+    assert credential_record.email == "bob@example.com"
+    assert user_event_repository.events[-1]["event_data"]["email"] == "bob@example.com"
+
+
+def test_given_an_email_taken_in_another_case_when_creating_a_user_then_it_is_refused(
+    use_case: CreateUserUseCase,
+    user_repository: FakeUserRepository,
+):
+    use_case.execute(_create_command("bob@example.com"))
+    newcomer = _create_command("BOB@example.com")
+
+    with pytest.raises(EmailAlreadyUsedException):
+        use_case.execute(newcomer)
+
+    assert user_repository.get_by_id(newcomer.id) is None

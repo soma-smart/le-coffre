@@ -29,7 +29,7 @@ def _seed(user_repository: FakeUserRepository, **overrides) -> User:
 
 
 def _as_response(user: User) -> SearchUserResponse:
-    return SearchUserResponse(id=user.id, username=user.username, name=user.name)
+    return SearchUserResponse(id=user.id, username=user.username, name=user.name, email=user.email)
 
 
 def test_given_matching_name_when_searching_should_return_user(

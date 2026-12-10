@@ -21,6 +21,7 @@ class SearchUserResponse(BaseModel):
     id: UUID
     username: str
     name: str
+    email: str
 
 
 @router.get(
@@ -37,6 +38,9 @@ def search_users(
     """
     Search users whose id, name or username contains the given term.
 
+    Each result carries the user's email: names are not unique, the email tells
+    two namesakes apart.
+
     - **q**: Search term, at least 3 characters
 
     - **Authentication**: Requires authentication via access_token cookie
@@ -50,6 +54,7 @@ def search_users(
                 id=user.id,
                 username=user.username,
                 name=user.name,
+                email=user.email,
             )
             for user in users
         ]
