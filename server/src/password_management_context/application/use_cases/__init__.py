@@ -22,6 +22,9 @@ from .one_time_link.list_one_time_links_use_case import ListOneTimeLinksUseCase
 from .one_time_link.revoke_all_one_time_links_for_user_use_case import RevokeAllOneTimeLinksForUserUseCase
 from .one_time_link.revoke_one_time_link_for_admin_use_case import RevokeOneTimeLinkForAdminUseCase
 from .one_time_link.revoke_one_time_link_use_case import RevokeOneTimeLinkUseCase
+from .one_time_link.revoke_unreadable_one_time_links_for_creator_use_case import (
+    RevokeUnreadableOneTimeLinksForCreatorUseCase,
+)
 from .update_password_use_case import UpdatePasswordUseCase
 
 __all__ = [
@@ -48,4 +51,5 @@ __all__ = [
     "ListMyOneTimeLinksUseCase",
     "RevokeOneTimeLinkForAdminUseCase",
     "RevokeAllOneTimeLinksForUserUseCase",
+    "RevokeUnreadableOneTimeLinksForCreatorUseCase",
 ]

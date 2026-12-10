@@ -401,3 +401,24 @@ def test_bulk_revoke_spares_read_links_and_other_users(
     assert sql_one_time_link_repository.get_by_id(read.id).read_at is not None  # type: ignore[union-attr]
     assert not sql_one_time_link_repository.get_by_id(read.id).is_revoked()  # type: ignore[union-attr]
     assert not sql_one_time_link_repository.get_by_id(theirs.id).is_revoked()  # type: ignore[union-attr]
+
+
+def test_revoking_a_passwords_active_links_spares_read_expired_and_other_passwords_links(
+    sql_one_time_link_repository: SqlOneTimeLinkRepository,
+):
+    live = _build_link()
+    read = _build_link()
+    expired = _build_link(now=T0 - timedelta(days=30))
+    other = _build_link(password_id=uuid4())
+    for link in (live, read, expired, other):
+        sql_one_time_link_repository.add(link)
+    sql_one_time_link_repository.consume(read.id, T0 + timedelta(minutes=1))
+
+    revoked = sql_one_time_link_repository.revoke_active_for_password(PASSWORD_ID, T0 + timedelta(minutes=5))
+
+    assert revoked == 1
+    assert sql_one_time_link_repository.get_by_id(live.id).is_revoked()  # type: ignore[union-attr]
+    assert sql_one_time_link_repository.get_by_id(read.id).read_at is not None  # type: ignore[union-attr]
+    assert not sql_one_time_link_repository.get_by_id(read.id).is_revoked()  # type: ignore[union-attr]
+    assert not sql_one_time_link_repository.get_by_id(expired.id).is_revoked()  # type: ignore[union-attr]
+    assert not sql_one_time_link_repository.get_by_id(other.id).is_revoked()  # type: ignore[union-attr]

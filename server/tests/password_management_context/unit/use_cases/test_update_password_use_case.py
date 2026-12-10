@@ -1,18 +1,23 @@
-from uuid import UUID
+from datetime import timedelta
+from uuid import UUID, uuid4
 
 import pytest
 
 from password_management_context.application.commands import UpdatePasswordCommand
 from password_management_context.application.use_cases import UpdatePasswordUseCase
-from password_management_context.domain.entities import Password
+from password_management_context.domain.entities import OneTimeLink, Password
 from password_management_context.domain.exceptions import (
     NotPasswordOwnerError,
     PasswordNotFoundError,
 )
+from password_management_context.domain.value_objects import OneTimeLinkLifetime, OneTimeLinkToken
 from tests.fakes import FakeDomainEventPublisher
+from tests.shared_kernel.fakes import FakeTimeGateway
 
+from ..conftest import NOW
 from ..fakes import (
     FakeGroupAccessGateway,
+    FakeOneTimeLinkRepository,
     FakePasswordEncryptionGateway,
     FakePasswordEventRepository,
     FakePasswordPermissionsRepository,
@@ -32,6 +37,8 @@ def use_case(
     group_access_gateway: FakeGroupAccessGateway,
     domain_event_publisher: FakeDomainEventPublisher,
     password_event_repository: FakePasswordEventRepository,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    time_gateway: FakeTimeGateway,
 ):
     return UpdatePasswordUseCase(
         password_repository,
@@ -40,6 +47,8 @@ def use_case(
         group_access_gateway,
         domain_event_publisher,
         password_event_repository,
+        one_time_link_repository,
+        time_gateway,
     )
 
 
@@ -288,3 +297,112 @@ def test_given_no_access_when_updating_password_should_raise_not_password_owner_
 
     with pytest.raises(NotPasswordOwnerError):
         use_case.execute(new_password=command)
+
+
+# ── One-time links ────────────────────────────────────────────────────
+
+
+class SaltedPasswordEncryptionGateway(FakePasswordEncryptionGateway):
+    """Like the real cipher: the same value never encrypts twice to the same text."""
+
+    def encrypt(self, password: str) -> str:
+        return f"{super().encrypt(password)}#{uuid4().hex}"
+
+    def decrypt(self, ciphertext: str) -> str:
+        return super().decrypt(ciphertext.split("#")[0])
+
+
+def _link(repository: FakeOneTimeLinkRepository, lifetime_seconds: int = 3600) -> OneTimeLink:
+    link = OneTimeLink.create(
+        password_id=PASSWORD_ID,
+        created_by_principal_id=REQUESTER_ID,
+        token=OneTimeLinkToken.generate(),
+        lifetime=OneTimeLinkLifetime(seconds=lifetime_seconds),
+        now=NOW - timedelta(seconds=lifetime_seconds // 2),
+    )
+    repository.add(link)
+    return link
+
+
+def _update(use_case: UpdatePasswordUseCase, name: str = "original", password: str | None = None) -> None:
+    use_case.execute(
+        UpdatePasswordCommand(
+            requester_id=REQUESTER_ID,
+            id=PASSWORD_ID,
+            name=name,
+            password=password,
+            folder="folder",
+            login="original_login",
+            url="original_url",
+        )
+    )
+
+
+def test_given_a_new_secret_when_updating_password_should_revoke_its_active_links(
+    use_case: UpdatePasswordUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    stored_password: Password,
+):
+    link = _link(one_time_link_repository)
+
+    _update(use_case, password="rotated")
+
+    assert link.is_revoked()
+
+
+def test_given_a_new_secret_when_updating_password_should_leave_read_and_expired_links_untouched(
+    use_case: UpdatePasswordUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    stored_password: Password,
+):
+    read_link = _link(one_time_link_repository)
+    read_link.mark_read(NOW - timedelta(seconds=1))
+    expired_link = _link(one_time_link_repository)
+    expired_link.expires_at = NOW - timedelta(seconds=1)
+
+    _update(use_case, password="rotated")
+
+    assert not read_link.is_revoked()
+    assert not expired_link.is_revoked()
+
+
+def test_given_only_a_new_name_when_updating_password_should_keep_its_links(
+    use_case: UpdatePasswordUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    stored_password: Password,
+):
+    link = _link(one_time_link_repository)
+
+    _update(use_case, name="renamed")
+
+    assert not link.is_revoked()
+
+
+def test_given_the_same_secret_with_a_salted_cipher_when_updating_should_keep_links_and_emit_nothing(
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    domain_event_publisher: FakeDomainEventPublisher,
+    password_event_repository: FakePasswordEventRepository,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    time_gateway: FakeTimeGateway,
+    stored_password: Password,
+):
+    """Re-sending the current secret is not a change, even though it encrypts differently."""
+    use_case = UpdatePasswordUseCase(
+        password_repository,
+        SaltedPasswordEncryptionGateway(),
+        password_permissions_repository,
+        group_access_gateway,
+        domain_event_publisher,
+        password_event_repository,
+        one_time_link_repository,
+        time_gateway,
+    )
+    link = _link(one_time_link_repository)
+
+    _update(use_case, password="original")
+
+    assert not link.is_revoked()
+    assert password_repository.update_count == 0
+    assert password_event_repository.events == []

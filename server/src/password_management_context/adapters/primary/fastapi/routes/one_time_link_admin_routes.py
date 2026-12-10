@@ -41,8 +41,12 @@ mine_router = APIRouter(prefix="/one-time-links", tags=["Password Management"])
 class OneTimeLinkAuditItem(BaseModel):
     id: UUID
     password_id: UUID
-    password_name: str | None = Field(description="None when the password has since been deleted.")
-    group_name: str | None = Field(description="The group that owns the password.")
+    password_name: str | None = Field(
+        description="None when the password was deleted or, in your own links, when you can no longer read it."
+    )
+    group_name: str | None = Field(
+        description="The group that owns the password. None in your own links when you can no longer read it."
+    )
     created_by_principal_id: UUID
     created_by_display_name: str | None
     created_at: datetime

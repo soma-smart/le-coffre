@@ -385,3 +385,90 @@ def test_bulk_revocation_cuts_every_live_link_a_user_issued(
     assert consumed.status_code == 404
     assert STRONG_PASSWORD not in consumed.text
     print("✓ Bulk revocation cuts every live link a user issued")
+
+
+def test_changing_the_secret_revokes_its_links_but_renaming_it_does_not(
+    authenticated_admin_client,
+    admin_personal_group_id,
+    unauthenticated_client,
+    setup,
+):
+    admin_client = authenticated_admin_client
+    password_id = _create_password(admin_client, admin_personal_group_id)
+    renamed_link = admin_client.post(f"/api/passwords/{password_id}/one-time-links", json={}).json()
+    rotated_link = admin_client.post(f"/api/passwords/{password_id}/one-time-links", json={}).json()
+    fields = {"folder": "Work", "login": LOGIN, "url": URL}
+
+    renamed = admin_client.put(f"/api/passwords/{password_id}", json={"name": "Renamed", **fields})
+    assert renamed.status_code == 201
+    still_usable = unauthenticated_client.post("/api/one-time-links/consume", json={"token": renamed_link["token"]})
+    assert still_usable.status_code == 200
+
+    rotated = admin_client.put(
+        f"/api/passwords/{password_id}", json={"name": "Renamed", "password": "N3w-S3cret!value", **fields}
+    )
+    assert rotated.status_code == 201
+    consumed = unauthenticated_client.post("/api/one-time-links/consume", json={"token": rotated_link["token"]})
+    assert consumed.status_code == 404
+    assert "N3w-S3cret!value" not in consumed.text
+    print("✓ A new secret value cuts the links issued before it")
+
+
+def _leaver_with_a_link_on_a_team_password(admin_client, client_factory) -> tuple:
+    """A user who owns a team password and issued a link on it, then leaves the team.
+
+    An owner cannot remove another owner: the admin demotes them first, which
+    alone keeps the link alive since a member still reads the secret.
+    """
+    leaver_id = _create_user(admin_client, "teammate")
+    leaver_client = client_factory()
+    login = leaver_client.post(
+        "/api/auth/login",
+        json={"email": "teammate@example.com", "password": LEAVER_PASSWORD},
+    )
+    assert login.status_code == 200, login.text
+    if hasattr(leaver_client, "refresh_csrf_token"):
+        leaver_client.refresh_csrf_token()
+
+    team_id = admin_client.post("/api/groups/", json={"name": "Team"}).json()["id"]
+    assert admin_client.post(f"/api/groups/{team_id}/members", json={"user_id": leaver_id}).status_code == 201
+    assert admin_client.post(f"/api/groups/{team_id}/owners", json={"user_id": leaver_id}).status_code == 201
+    password_id = _create_password(leaver_client, team_id)
+    created = leaver_client.post(f"/api/passwords/{password_id}/one-time-links", json={}).json()
+
+    assert admin_client.delete(f"/api/groups/{team_id}/owners/{leaver_id}").status_code == 200
+    assert leaver_client.get("/api/one-time-links/mine").json()["links"][0]["revoked_at"] is None
+    assert admin_client.delete(f"/api/groups/{team_id}/members/{leaver_id}").status_code == 200
+    return leaver_client, created
+
+
+def test_leaving_a_group_revokes_the_links_issued_on_its_passwords(
+    authenticated_admin_client,
+    client_factory,
+    unauthenticated_client,
+    setup,
+):
+    leaver_client, created = _leaver_with_a_link_on_a_team_password(authenticated_admin_client, client_factory)
+
+    consumed = unauthenticated_client.post("/api/one-time-links/consume", json={"token": created["token"]})
+    assert consumed.status_code == 404
+    assert STRONG_PASSWORD not in consumed.text
+
+    (link,) = leaver_client.get("/api/one-time-links/mine", params={"include_inactive": True}).json()["links"]
+    assert link["id"] == created["id"]
+    assert link["revoked_at"] is not None
+    print("✓ Leaving a group kills the links issued on its passwords")
+
+
+def test_a_leaver_no_longer_sees_the_names_behind_their_links(
+    authenticated_admin_client,
+    client_factory,
+    setup,
+):
+    leaver_client, created = _leaver_with_a_link_on_a_team_password(authenticated_admin_client, client_factory)
+
+    (link,) = leaver_client.get("/api/one-time-links/mine", params={"include_inactive": True}).json()["links"]
+    assert link["id"] == created["id"]
+    assert link["password_name"] is None
+    assert link["group_name"] is None
+    print("✓ A leaver's own links no longer name what they pointed to")

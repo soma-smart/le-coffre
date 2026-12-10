@@ -163,6 +163,19 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
             statement = statement.where(*self._redeemable_only(now))
         return self._session.exec(statement).one()  # type: ignore[call-overload]
 
+    def revoke_active_for_password(self, password_id: UUID, now: datetime) -> int:
+        statement = (
+            update(OneTimeLinkTable)
+            .where(
+                OneTimeLinkTable.password_id == password_id,  # type: ignore[arg-type]
+                *self._redeemable_only(now),
+            )
+            .values(revoked_at=to_naive_utc(now))
+        )
+        result = self._session.exec(statement)  # type: ignore[call-overload]
+        self.commit()
+        return result.rowcount
+
     def revoke_all_for_creator(self, created_by_principal_id: UUID, now: datetime) -> int:
         # Same guard as the single revoke: an already-read link keeps its read
         # timestamp, which is the audit trail of an actual disclosure.

@@ -20,6 +20,7 @@
     "unknownGroup": "unknown group",
     "unknown": "Unknown",
     "deletedPassword": "deleted password",
+    "unavailablePassword": "unavailable password",
     "vaultLockedSummary": "Vault Locked",
     "vaultLockedDetail": "The vault is locked. Please unlock it to continue.",
     "rateLimitedSummary": "Rate Limited",
