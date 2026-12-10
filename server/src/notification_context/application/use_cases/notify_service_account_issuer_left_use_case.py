@@ -27,7 +27,9 @@ class NotifyServiceAccountIssuerLeftUseCase(TracedUseCase):
             logger.warning("No remaining owner of group %s to tell about a departure", command.group_name)
             return
 
-        subject = f'Service account tokens to renew in "{command.group_name}"'
+        # A header may not span lines, and group names are free text.
+        subject_group_name = " ".join(command.group_name.split())
+        subject = f'Service account tokens to renew in "{subject_group_name}"'
         accounts = "\n".join(f"- {name}" for name in command.service_account_names)
         emails = [
             OutgoingEmail(

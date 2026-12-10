@@ -67,3 +67,20 @@ def test_given_one_delivery_fails_when_notifying_then_it_is_logged_and_the_other
 
     assert [sent["to"] for sent in email_gateway.sent_emails] == ["bob@example.com"]
     assert "alice@example.com" in caplog.text
+
+
+def test_given_a_group_name_with_line_breaks_when_notifying_then_the_subject_stays_on_one_line(
+    use_case, recipient_gateway, email_gateway
+):
+    """A line break in a header is refused by the mail library, which would drop every owner's email."""
+    recipient_gateway.add(ALICE)
+    command = NotifyServiceAccountIssuerLeftCommand(
+        group_name="Platform\r\nCI",
+        departed_user_name="Lea Ver",
+        service_account_names=("deploy",),
+        remaining_owner_ids=(ALICE.user_id,),
+    )
+
+    use_case.execute(command)
+
+    assert email_gateway.sent_emails[0]["subject"] == 'Service account tokens to renew in "Platform CI"'
