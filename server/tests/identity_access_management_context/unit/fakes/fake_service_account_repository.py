@@ -18,6 +18,7 @@ class FakeServiceAccountRepository(ServiceAccountRepository):
 
     def __init__(self):
         self.accounts: dict[UUID, ServiceAccount] = {}
+        self.counted_for_update: list[UUID] = []
 
     def create(self, accounts: Iterable[ServiceAccount]) -> None:
         for account in accounts:
@@ -30,6 +31,10 @@ class FakeServiceAccountRepository(ServiceAccountRepository):
     def list_for_groups(self, group_ids: Sequence[UUID]) -> Iterable[ServiceAccount]:
         wanted = set(group_ids)
         return [account for account in self.accounts.values() if account.group_id in wanted]
+
+    def count_active_for_update(self, group_id: UUID) -> int:
+        self.counted_for_update.append(group_id)
+        return sum(1 for account in self.accounts.values() if account.group_id == group_id and account.is_active)
 
     def record_use(self, service_account_id: UUID, now: datetime) -> None:
         account = self.accounts.get(service_account_id)
