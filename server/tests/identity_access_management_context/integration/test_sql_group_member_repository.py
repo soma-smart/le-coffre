@@ -426,3 +426,23 @@ def test_given_nonexistent_member_when_removing_non_owner_should_return_false(
     removed = sql_group_member_repository.remove_non_owner_member(uuid4(), uuid4())
 
     assert removed is False
+
+
+def test_given_group_and_principal_pairs_when_filtering_memberships_then_only_current_ones_come_back(
+    sql_group_member_repository,
+):
+    group_a, group_b = uuid4(), uuid4()
+    owner, member, outsider = uuid4(), uuid4(), uuid4()
+    sql_group_member_repository.add_member(group_a, owner, is_owner=True)
+    sql_group_member_repository.add_member(group_a, member, is_owner=False)
+    sql_group_member_repository.add_member(group_b, outsider, is_owner=False)
+
+    current = sql_group_member_repository.memberships_among(
+        [(group_a, owner), (group_a, member), (group_a, outsider), (group_b, owner)]
+    )
+
+    assert current == {(group_a, owner), (group_a, member)}
+
+
+def test_given_no_pairs_when_filtering_memberships_then_nothing_comes_back(sql_group_member_repository):
+    assert sql_group_member_repository.memberships_among([]) == set()

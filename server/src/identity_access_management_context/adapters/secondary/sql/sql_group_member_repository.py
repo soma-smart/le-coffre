@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlmodel import Session, delete, select, update
@@ -107,6 +108,17 @@ class SqlGroupMemberRepository(SQLBaseRepository, GroupMemberRepository):
             )
             for result in results
         ]
+
+    def memberships_among(self, pairs: Collection[tuple[UUID, UUID]]) -> set[tuple[UUID, UUID]]:
+        """One query for every pair; the cross product it may return is narrowed to the pairs asked."""
+        if not pairs:
+            return set()
+        wanted = set(pairs)
+        statement = select(GroupMemberTable.group_id, GroupMemberTable.principal_id).where(
+            GroupMemberTable.group_id.in_({group_id for group_id, _ in wanted}),  # type: ignore[attr-defined]
+            GroupMemberTable.principal_id.in_({principal_id for _, principal_id in wanted}),  # type: ignore[attr-defined]
+        )
+        return {(group_id, principal_id) for group_id, principal_id in self._session.exec(statement).all()} & wanted
 
     def get_group_ids_owned_by(self, principal_id: UUID) -> list[UUID]:
         """Return the ids of every group this user owns."""

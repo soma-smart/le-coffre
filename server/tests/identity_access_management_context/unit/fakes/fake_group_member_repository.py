@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from typing import Dict
 from uuid import UUID
 
@@ -44,6 +45,9 @@ class FakeGroupMemberRepository:
 
     def get_members(self, group_id: UUID) -> list[GroupMember]:
         return [m for m in self._members.values() if m.group_id == group_id]
+
+    def memberships_among(self, pairs: Collection[tuple[UUID, UUID]]) -> set[tuple[UUID, UUID]]:
+        return {pair for pair in pairs if pair in self._members}
 
     def get_group_ids_owned_by(self, principal_id: UUID) -> list[UUID]:
         return [m.group_id for m in self._members.values() if m.principal_id == principal_id and m.is_owner]
