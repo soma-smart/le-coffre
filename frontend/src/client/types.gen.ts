@@ -1436,6 +1436,14 @@ export type ServiceAccountSummary = {
      * Last Used At
      */
     last_used_at: string | null;
+    /**
+     * Expires If Unused At
+     */
+    expires_if_unused_at: string | null;
+    /**
+     * Idle Expired
+     */
+    idle_expired: boolean;
 };
 
 /**

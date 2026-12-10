@@ -34,6 +34,8 @@ function makeAccount(overrides: Partial<ServiceAccount> = {}): ServiceAccount {
     revokedAt: null,
     lastUsedAt: null,
     lastRotatedAt: null,
+    expiresIfUnusedAt: null,
+    idleExpired: false,
     ...overrides,
   }
 }
@@ -186,6 +188,36 @@ describe('ServiceAccountsModal', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="usage-label"]').text()).toBe('· new token never used')
+  })
+
+  it('tells when an account expires if unused, with the exact time on hover', async () => {
+    const expiresIfUnusedAt = new Date(Date.now() + 3 * 86_400_000 + 60_000).toISOString()
+    const repo = new InMemoryServiceAccountRepository().seed(makeAccount({ expiresIfUnusedAt }))
+    const wrapper = await openModal(repo)
+    const label = wrapper.find('[data-testid="expiry-label"]')
+
+    expect(label.text()).toBe('· expires in 3 days if unused')
+    expect(label.attributes('title')).toBe(formatAbsoluteTime(expiresIfUnusedAt))
+  })
+
+  it('shows an account unused for too long as expired, and says how to bring it back', async () => {
+    const expiresIfUnusedAt = new Date(Date.now() - 86_400_000).toISOString()
+    const repo = new InMemoryServiceAccountRepository().seed(
+      makeAccount({ expiresIfUnusedAt, idleExpired: true }),
+    )
+    const wrapper = await openModal(repo)
+
+    expect(wrapper.text()).toContain('expired')
+    expect(wrapper.find('[data-testid="expiry-label"]').text()).toBe(
+      '· unused for too long, renew its token to use it again',
+    )
+    expect(wrapper.find('[data-testid="rotate-account"]').exists()).toBe(true)
+  })
+
+  it('says nothing of an expiry when the account never expires', async () => {
+    const wrapper = await openModal(new InMemoryServiceAccountRepository().seed(makeAccount()))
+
+    expect(wrapper.find('[data-testid="expiry-label"]').exists()).toBe(false)
   })
 
   it('never shows the token in its connection guide, even right after showing it once', async () => {

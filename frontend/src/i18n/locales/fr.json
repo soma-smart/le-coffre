@@ -47,6 +47,7 @@
     },
     "serviceAccountStatus": {
       "active": "actif",
+      "expired": "expiré",
       "revoked": "révoqué"
     },
     "eventTypes": {
@@ -802,7 +803,9 @@
       "creatorDeleted": "un utilisateur supprimé",
       "lastUsedLabel": "· utilisé {relative}",
       "neverUsedLabel": "· jamais utilisé",
-      "newTokenNeverUsedLabel": "· nouveau jeton jamais utilisé"
+      "newTokenNeverUsedLabel": "· nouveau jeton jamais utilisé",
+      "expiresIfUnusedLabel": "· expire {relative} si inutilisé",
+      "idleExpiredLabel": "· inutilisé trop longtemps, renouvelez son jeton pour le réutiliser"
     },
     "serviceAccountConnectionGuide": {
       "title": "Brancher un automate",

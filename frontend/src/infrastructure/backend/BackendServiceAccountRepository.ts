@@ -131,6 +131,8 @@ function toServiceAccount(dto: ServiceAccountSummary): ServiceAccount {
     revokedAt: dto.revoked_at ?? null,
     lastUsedAt: dto.last_used_at ?? null,
     lastRotatedAt: dto.last_rotated_at ?? null,
+    expiresIfUnusedAt: dto.expires_if_unused_at ?? null,
+    idleExpired: dto.idle_expired,
   }
 }
 
