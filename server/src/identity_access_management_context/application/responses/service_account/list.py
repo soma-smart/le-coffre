@@ -38,6 +38,9 @@ class ServiceAccountSummaryResponse(ServiceAccountItemResponse):
     last_used_at: datetime | None
     """Time a token of the account last authenticated, coarsened."""
 
+    issued_by_former_member: bool
+    """Whether the current token was issued by someone no longer in the group."""
+
 
 @dataclass(frozen=True)
 class ListServiceAccountsResponse(ServiceAccountResponse, ListResponse[ServiceAccountSummaryResponse]):

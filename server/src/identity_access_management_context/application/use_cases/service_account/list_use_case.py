@@ -83,6 +83,18 @@ class ListServiceAccountsUseCase(
             user = self._user_repository.get_by_id(creator_id)
             display_names[creator_id] = user.name if user is not None else None
 
+        members_by_group: dict[UUID, set[UUID]] = {}
+
+        def issued_by_former_member(account, fact) -> bool:
+            issuer = fact.token_issued_by_principal_id
+            if not account.is_active or issuer is None:
+                return False
+            if account.group_id not in members_by_group:
+                members_by_group[account.group_id] = {
+                    member.principal_id for member in self._group_member_repository.get_members(account.group_id)
+                }
+            return issuer not in members_by_group[account.group_id]
+
         summaries = tuple(
             ServiceAccountSummaryResponse(
                 id=account.id,
@@ -94,6 +106,7 @@ class ListServiceAccountsUseCase(
                 revoked_at=account.revoked_at,
                 last_rotated_at=fact.last_rotated_at,
                 last_used_at=account.last_used_at,
+                issued_by_former_member=issued_by_former_member(account, fact),
             )
             for account, fact in zip(accounts, facts, strict=True)
         )

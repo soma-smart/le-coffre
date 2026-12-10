@@ -283,3 +283,66 @@ def test_given_no_group_when_listing_then_the_audit_event_names_no_group(
     event = service_account_event_repository.events[-1]
     assert event["event_type"] == "ServiceAccountsListedEvent"
     assert "group_id" not in event["event_data"]
+
+
+CO_OWNER_ID = UUID("00000000-0000-0000-0000-0000000000a3")
+
+
+@pytest.fixture
+def account_issued_by_co_owner(create_use_case, groups, group_member_repository):
+    group_member_repository.add_member(GROUP_ID, CO_OWNER_ID, is_owner=True)
+    co_owner = AuthenticatedUser(user_id=CO_OWNER_ID, roles=[])
+    return create_use_case.execute(CreateServiceAccountCommand(requesting_user=co_owner, group_id=GROUP_ID, name="ci"))
+
+
+def _rotated_by(actor_id, account_id):
+    return ServiceAccountTokenRotatedEvent(
+        event_id=uuid4(),
+        occurred_on=LATER,
+        actor_principal_id=actor_id,
+        service_account_id=account_id,
+        service_account_name="ci",
+        group_id=GROUP_ID,
+        group_name="Team",
+    )
+
+
+def test_given_the_token_issuer_is_still_an_owner_when_listing_then_the_account_is_not_flagged(
+    use_case, owner, account_issued_by_co_owner
+):
+    assert _list(use_case, owner).items[0].issued_by_former_member is False
+
+
+def test_given_the_token_issuer_left_the_group_when_listing_then_the_account_is_flagged(
+    use_case, owner, account_issued_by_co_owner, group_member_repository
+):
+    group_member_repository.remove_member(GROUP_ID, CO_OWNER_ID)
+
+    assert _list(use_case, owner).items[0].issued_by_former_member is True
+
+
+def test_given_a_remaining_owner_renewed_the_token_when_listing_then_the_flag_clears(
+    use_case, owner, account_issued_by_co_owner, group_member_repository, service_account_event_repository
+):
+    group_member_repository.remove_member(GROUP_ID, CO_OWNER_ID)
+    service_account_event_repository.extend([_rotated_by(OWNER_ID, account_issued_by_co_owner.id)])
+
+    assert _list(use_case, owner).items[0].issued_by_former_member is False
+
+
+def test_given_the_token_issuer_was_demoted_to_member_when_listing_then_the_account_is_not_flagged(
+    use_case, owner, account_issued_by_co_owner, group_member_repository
+):
+    group_member_repository.remove_member(GROUP_ID, CO_OWNER_ID)
+    group_member_repository.add_member(GROUP_ID, CO_OWNER_ID, is_owner=False)
+
+    assert _list(use_case, owner).items[0].issued_by_former_member is False
+
+
+def test_given_a_revoked_account_whose_issuer_left_when_listing_then_it_is_not_flagged(
+    use_case, owner, account_issued_by_co_owner, group_member_repository, service_account_repository
+):
+    group_member_repository.remove_member(GROUP_ID, CO_OWNER_ID)
+    service_account_repository.revoke([account_issued_by_co_owner.id], LATER)
+
+    assert _list(use_case, owner).items[0].issued_by_former_member is False

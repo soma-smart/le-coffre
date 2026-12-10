@@ -162,3 +162,32 @@ def test_given_an_account_never_rotated_when_reading_facts_then_it_has_no_last_r
     (fact,) = sql_service_account_event_repository.get_lifecycle_facts([account_id])
 
     assert fact.last_rotated_at is None
+
+
+def test_given_rotations_when_reading_facts_then_the_latest_rotator_issued_the_token(
+    sql_service_account_event_repository, session
+):
+    account_id, creator, first_rotator, last_rotator = uuid4(), uuid4(), uuid4(), uuid4()
+    sql_service_account_event_repository.extend(
+        [
+            _created(account_id, creator),
+            _rotated(account_id, last_rotator, occurred_on=NOW + timedelta(days=2)),
+            _rotated(account_id, first_rotator, occurred_on=NOW + timedelta(days=1)),
+        ]
+    )
+    session.expunge_all()
+
+    (fact,) = sql_service_account_event_repository.get_lifecycle_facts([account_id])
+
+    assert fact.token_issued_by_principal_id == last_rotator
+
+
+def test_given_an_account_never_rotated_when_reading_facts_then_its_creator_issued_the_token(
+    sql_service_account_event_repository,
+):
+    account_id, creator = uuid4(), uuid4()
+    sql_service_account_event_repository.extend([_created(account_id, creator)])
+
+    (fact,) = sql_service_account_event_repository.get_lifecycle_facts([account_id])
+
+    assert fact.token_issued_by_principal_id == creator

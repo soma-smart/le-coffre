@@ -1,7 +1,8 @@
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
-from sqlmodel import Session, func, select
+from sqlmodel import Session, select
 
 from identity_access_management_context.adapters.secondary.sql.model.iam_event import (
     IamEventTable,
@@ -65,23 +66,27 @@ class SqlServiceAccountEventRepository(SQLBaseRepository, ServiceAccountEventRep
                 )
             ).all()
         }
-        last_rotated = dict(
-            self._session.exec(
-                select(account_id_column, func.max(IamEventTable.occurred_on))
-                .where(IamEventTable.event_type == _TOKEN_ROTATED_EVENT_TYPE, is_wanted)
-                .group_by(account_id_column)
-            ).all()
-        )
+        # Folded here rather than grouped in SQL: the latest row also names who issued the token.
+        last_rotation: dict[str, tuple[datetime, UUID | None]] = {}
+        for account_id, occurred_on, actor_principal_id in self._session.exec(
+            select(account_id_column, IamEventTable.occurred_on, IamEventTable.actor_principal_id).where(
+                IamEventTable.event_type == _TOKEN_ROTATED_EVENT_TYPE, is_wanted
+            )
+        ).all():
+            if account_id not in last_rotation or occurred_on > last_rotation[account_id][0]:
+                last_rotation[account_id] = (occurred_on, actor_principal_id)
 
         # One slot per requested id, empty where no event was found.
         ordered_facts = []
         for account_id in map(str, service_account_ids):
             created_at, created_by = created.get(account_id, (None, None))
+            rotated_at, rotated_by = last_rotation.get(account_id, (None, None))
             ordered_facts.append(
                 ServiceAccountLifecycleFacts(
                     created_at=as_utc(created_at),
                     created_by_principal_id=created_by,
-                    last_rotated_at=as_utc(last_rotated.get(account_id)),
+                    last_rotated_at=as_utc(rotated_at),
+                    token_issued_by_principal_id=rotated_by if rotated_at is not None else created_by,
                 )
             )
 
