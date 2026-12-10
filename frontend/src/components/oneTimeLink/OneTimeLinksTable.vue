@@ -16,13 +16,17 @@ const pageReportTemplate = computed(() =>
   buildPageReportTemplate(t, t('components.oneTimeLinksTable.rowsNoun')),
 )
 
-defineProps<{
+const props = defineProps<{
   links: AuditedOneTimeLink[]
   loading: boolean
   /** Off on the personal table, where every row has the same issuer: the reader. */
   showIssuer?: boolean
   revokingId?: string | null
+  /** What a row without a password name says. Defaults to a deleted password. */
+  missingPasswordLabel?: string
 }>()
+
+const missingPassword = computed(() => props.missingPasswordLabel ?? t('common.deletedPassword'))
 
 // The parent still owns the actual revoke (admin vs owner endpoint differ). This
 // component only guards it behind a confirmation, so both tables get the prompt
@@ -102,7 +106,7 @@ function confirmRevoke() {
       <template #body="slotProps">
         <!-- The link outlives its password, so the name can legitimately be gone. -->
         <span v-if="slotProps.data.passwordName">{{ slotProps.data.passwordName }}</span>
-        <span v-else class="italic text-muted-color">{{ t('common.deletedPassword') }}</span>
+        <span v-else class="italic text-muted-color">{{ missingPassword }}</span>
       </template>
     </Column>
 

@@ -62,7 +62,8 @@ export interface RevealedSecret {
 /**
  * A link seen from a management table rather than from its own password, so it
  * carries the context the bare link lacks. `passwordName` is null once the
- * password has been deleted; `createdByDisplayName` is only filled for admins,
+ * password has been deleted, and on your own links once you can no longer read
+ * it (`groupName` too); `createdByDisplayName` is only filled for admins,
  * since a personal table has a single issuer: its reader.
  */
 export interface AuditedOneTimeLink extends OneTimeLink {

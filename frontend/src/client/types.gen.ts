@@ -1054,13 +1054,13 @@ export type OneTimeLinkAuditItem = {
     /**
      * Password Name
      *
-     * None when the password has since been deleted.
+     * None when the password was deleted or, in your own links, when you can no longer read it.
      */
     password_name: string | null;
     /**
      * Group Name
      *
-     * The group that owns the password.
+     * The group that owns the password. None in your own links when you can no longer read it.
      */
     group_name: string | null;
     /**

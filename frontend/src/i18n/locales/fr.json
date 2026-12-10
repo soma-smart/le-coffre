@@ -20,6 +20,7 @@
     "unknownGroup": "groupe inconnu",
     "unknown": "Inconnu",
     "deletedPassword": "mot de passe supprimé",
+    "unavailablePassword": "mot de passe inaccessible",
     "vaultLockedSummary": "Coffre verrouillé",
     "vaultLockedDetail": "Le coffre est verrouillé. Veuillez le déverrouiller pour continuer.",
     "rateLimitedSummary": "Trop de requêtes",
