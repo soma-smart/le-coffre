@@ -8,6 +8,7 @@ from identity_access_management_context.application.gateways import (
     AuthSessionRepository,
     GroupMemberRepository,
     GroupRepository,
+    PasswordCredentialRecordRepository,
     PasswordHashingGateway,
     SsoConfigurationRepository,
     SSOCredentialRecordRepository,
@@ -54,6 +55,7 @@ class SsoLoginUseCase(TracedUseCase):
         sso_authenticator: SSOAuthenticator,
         sso_credential_record_repository: SSOCredentialRecordRepository,
         user_repository: UserRepository,
+        password_credential_record_repository: PasswordCredentialRecordRepository,
         auth_session_repository: AuthSessionRepository,
         password_hashing_gateway: PasswordHashingGateway,
         token_gateway: TokenGateway,
@@ -69,6 +71,7 @@ class SsoLoginUseCase(TracedUseCase):
         self._sso_authenticator = sso_authenticator
         self._sso_credential_record_repository = sso_credential_record_repository
         self._user_repository = user_repository
+        self._password_credential_record_repository = password_credential_record_repository
         self._auth_session_repository = auth_session_repository
         self._password_hashing_gateway = password_hashing_gateway
         self._token_gateway = token_gateway
@@ -117,7 +120,11 @@ class SsoLoginUseCase(TracedUseCase):
                 # Never linked automatically: whoever controls this email at the
                 # provider would otherwise take over the existing account and what
                 # it can read. An administrator has to sort it out.
-                if self._user_repository.get_by_email(email) is not None:
+                # Nor an email another account logs in with: it would show one account and sign in the other.
+                if (
+                    self._user_repository.get_by_email(email) is not None
+                    or self._password_credential_record_repository.get_by_email(email) is not None
+                ):
                     raise EmailAlreadyUsedException(email)
 
                 user_management_service = UserManagementService(self._user_repository, self._password_hashing_gateway)

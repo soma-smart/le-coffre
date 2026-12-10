@@ -1146,3 +1146,33 @@ def test_normalized_emails_migration_refuses_case_variants_names_them_and_writes
         command.upgrade(alembic_config, NORMALIZED_EMAILS_REVISION)
 
     assert _emails(database_url, "iam__principal__user") == ["Bob@example.com", "Carol@example.com", "bob@example.com "]
+
+
+def test_normalized_emails_migration_refuses_a_login_that_would_match_another_users_profile(
+    alembic_config, temp_database
+):
+    """Bob's address would show Bob in search but sign Alice in: the upgrade stops and writes nothing."""
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
+    _insert_user_with_password_login(database_url, "alice@example.com", login_email="BOB@Example.com")
+    _insert_users_with_ids(database_url, [(uuid4().hex, "bob@example.com")])
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"bob@example\.com \(a profile: bob@example\.com, another account's password login: BOB@Example\.com\)",
+    ):
+        command.upgrade(alembic_config, NORMALIZED_EMAILS_REVISION)
+
+    assert _emails(database_url, "iam__credential__password") == ["BOB@Example.com"]
+
+
+def test_normalized_emails_migration_accepts_a_users_own_login_and_profile_on_one_address(
+    alembic_config, temp_database
+):
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
+    _insert_user_with_password_login(database_url, "carol@example.com", login_email="Carol@Example.com")
+
+    command.upgrade(alembic_config, NORMALIZED_EMAILS_REVISION)
+
+    assert _emails(database_url, "iam__credential__password") == ["carol@example.com"]

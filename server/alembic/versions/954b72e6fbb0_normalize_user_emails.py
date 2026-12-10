@@ -56,6 +56,30 @@ def upgrade() -> None:
         for normalized, emails in sorted(emails_by_normalized.items()):
             if len(emails) > 1:
                 collisions.append(f"{normalized} ({len(emails)} {what}: {', '.join(sorted(emails))})")
+
+    # A password login may differ from its user's profile email, so the two tables
+    # can also collide: once normalized, the address would show one account and
+    # sign in another. Only a user's own login may share its profile's address.
+    profiles_by_normalized = {
+        _normalize(email): (principal_id, email) for principal_id, email in rows_by_table["iam__principal__user"]
+    }
+    login_owners = dict(
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT c.id, c.principal_id FROM iam__credential c "
+                "JOIN iam__credential__password p ON p.credential_id = c.id"
+            )
+        )
+        .all()
+    )
+    for credential_id, email in rows_by_table["iam__credential__password"]:
+        profile = profiles_by_normalized.get(_normalize(email))
+        if profile is not None and profile[0] != login_owners[credential_id]:
+            collisions.append(
+                f"{_normalize(email)} (a profile: {profile[1]}, another account's password login: {email})"
+            )
+
     if collisions:
         raise RuntimeError(
             "Cannot make user emails unique regardless of case: several accounts share an email. "
