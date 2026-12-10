@@ -155,3 +155,17 @@ def test_given_other_accounts_when_recording_a_use_then_only_that_account_change
     session.expunge_all()
 
     assert [a.last_used_at for a in sql_service_account_repository.get_by_ids([used.id, other.id])] == [NOW, None]
+
+
+# count_active_for_update: SQLite ignores FOR UPDATE, so this checks the count only.
+# The lock itself only holds against PostgreSQL, like count_owners_for_update.
+def test_given_active_and_revoked_accounts_when_counting_for_update_then_only_the_groups_active_ones_count(
+    sql_service_account_repository,
+):
+    group_id = uuid4()
+    revoked = _account(group_id, "revoked")
+    sql_service_account_repository.create([_account(group_id, "a"), _account(group_id, "b"), revoked])
+    sql_service_account_repository.create([_account(uuid4(), "elsewhere")])
+    sql_service_account_repository.revoke([revoked.id], NOW)
+
+    assert sql_service_account_repository.count_active_for_update(group_id) == 2

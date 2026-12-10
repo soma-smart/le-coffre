@@ -31,6 +31,15 @@ class ServiceAccountRepository(Protocol):
     def list_for_groups(self, group_ids: Sequence[UUID]) -> Iterable[ServiceAccount]:
         """Return every account of these groups, revoked ones included."""
 
+    def count_active_for_update(self, group_id: UUID) -> int:
+        """Count the group's active accounts, locking the group for the rest of the transaction.
+
+        Two creations checking the cap at once would otherwise both read a count
+        below it and both insert. The lock makes the second wait for the first to
+        commit, then count again.
+        """
+        ...
+
     def record_use(self, service_account_id: UUID, now: datetime) -> None:
         """Record that a token of this account authenticated at `now`, unless a later use is already recorded."""
 
