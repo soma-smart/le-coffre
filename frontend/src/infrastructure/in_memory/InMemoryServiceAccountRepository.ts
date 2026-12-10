@@ -85,6 +85,7 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
       revokedAt: null,
       lastUsedAt: null,
       lastRotatedAt: null,
+      issuedByFormerMember: false,
     })
     return { id, groupId, name, token }
   }
@@ -103,7 +104,11 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
     const account = this.usableAccount(serviceAccountId)
     // Only the token changes: the entry keeps its name, group, creation facts and
     // last use. Its renewal date moves, as on the server.
-    this.accounts.set(account.id, { ...account, lastRotatedAt: new Date().toISOString() })
+    this.accounts.set(account.id, {
+      ...account,
+      lastRotatedAt: new Date().toISOString(),
+      issuedByFormerMember: false,
+    })
     return { id: account.id, token: this.tokenGenerator() }
   }
 

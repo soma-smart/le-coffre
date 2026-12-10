@@ -802,7 +802,9 @@
       "creatorDeleted": "un utilisateur supprimé",
       "lastUsedLabel": "· utilisé {relative}",
       "neverUsedLabel": "· jamais utilisé",
-      "newTokenNeverUsedLabel": "· nouveau jeton jamais utilisé"
+      "newTokenNeverUsedLabel": "· nouveau jeton jamais utilisé",
+      "issuedByFormerMember": "Jeton émis par une personne qui a quitté le groupe",
+      "issuedByFormerMemberHint": "Renouvelez ce jeton, ou révoquez le compte s'il ne sert plus"
     },
     "serviceAccountConnectionGuide": {
       "title": "Brancher un automate",
