@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,6 +14,8 @@ from identity_access_management_context.domain.entities import (
 )
 from identity_access_management_context.domain.events import (
     ExtensionTokenRevokedEvent,
+    ServiceAccountCreatedEvent,
+    ServiceAccountIssuerLeftGroupEvent,
     UserDeletedEvent,
 )
 from identity_access_management_context.domain.exceptions import UserNotFoundError
@@ -42,6 +45,7 @@ def use_case(
     time_provider,
     auth_session_repository,
     service_account_revocation_service,
+    service_account_departure_notice_service,
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -55,6 +59,7 @@ def use_case(
         time_provider,
         auth_session_repository,
         service_account_revocation_service,
+        service_account_departure_notice_service,
     )
 
 
@@ -546,3 +551,71 @@ def test_given_a_failure_while_revoking_when_deleting_the_user_then_nothing_is_d
     assert token_credential_record_repository.list_by_principal_id(account.id) == []
     assert group_repository.get_by_id(personal_group_id) is not None
     assert user_repository.get_by_id(user_id) is not None
+
+
+def _issued_by(service_account_event_repository, account, issuer_id):
+    service_account_event_repository.extend(
+        [
+            ServiceAccountCreatedEvent(
+                event_id=uuid4(),
+                occurred_on=datetime(2026, 1, 1, tzinfo=UTC),
+                actor_principal_id=issuer_id,
+                service_account_id=account.id,
+                service_account_name=account.name,
+                group_id=account.group_id,
+                group_name="CI-Prod",
+            )
+        ]
+    )
+
+
+def test_given_a_surviving_group_where_the_user_issued_a_token_when_deleting_them_then_its_owners_are_told(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    service_account_repository,
+    service_account_event_repository,
+    token_credential_record_repository,
+    event_publisher,
+):
+    user_id, _ = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    other_owner_id = uuid4()
+    group_id = uuid4()
+    group_repository.save_group(Group(id=group_id, name="CI-Prod", is_personal=False))
+    group_member_repository.add_member(group_id, user_id, is_owner=True)
+    group_member_repository.add_member(group_id, other_owner_id, is_owner=True)
+    account = _service_account_with_token(service_account_repository, token_credential_record_repository, group_id)
+    _issued_by(service_account_event_repository, account, user_id)
+    departed_name = user_repository.get_by_id(user_id).name
+
+    use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    (notice,) = event_publisher.get_published_events_of_type(ServiceAccountIssuerLeftGroupEvent)
+    assert (notice.group_id, notice.group_name) == (group_id, "CI-Prod")
+    assert (notice.departed_user_id, notice.departed_user_name) == (user_id, departed_name)
+    assert notice.service_account_names == ("deploy",)
+    assert notice.remaining_owner_ids == (other_owner_id,)
+
+
+def test_given_a_solely_owned_group_where_the_user_issued_a_token_when_deleting_them_then_nobody_is_told(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    service_account_repository,
+    service_account_event_repository,
+    token_credential_record_repository,
+    event_publisher,
+):
+    """The group goes with its last owner and its accounts are revoked: there is nobody left to tell."""
+    user_id, _ = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    group_id = uuid4()
+    group_repository.save_group(Group(id=group_id, name="CI-Prod", is_personal=False))
+    group_member_repository.add_member(group_id, user_id, is_owner=True)
+    account = _service_account_with_token(service_account_repository, token_credential_record_repository, group_id)
+    _issued_by(service_account_event_repository, account, user_id)
+
+    use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    assert event_publisher.get_published_events_of_type(ServiceAccountIssuerLeftGroupEvent) == []

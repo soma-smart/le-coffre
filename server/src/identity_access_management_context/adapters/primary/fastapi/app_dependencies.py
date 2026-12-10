@@ -59,6 +59,7 @@ from identity_access_management_context.application.gateways import (
     UserRepository,
 )
 from identity_access_management_context.application.services import (
+    ServiceAccountDepartureNoticeService,
     ServiceAccountPermissionService,
     ServiceAccountRevocationService,
 )
@@ -306,6 +307,20 @@ def get_get_user_usecase(
     return GetUserUseCase(user_repository)
 
 
+def get_service_account_departure_notice_service(
+    service_account_repository: ServiceAccountRepository = Depends(get_service_account_repository),
+    service_account_event_repository: ServiceAccountEventRepository = Depends(get_service_account_event_repository),
+    group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
+    event_publisher: DomainEventPublisher = Depends(get_event_publisher),
+) -> ServiceAccountDepartureNoticeService:
+    return ServiceAccountDepartureNoticeService(
+        service_account_repository,
+        service_account_event_repository,
+        group_member_repository,
+        event_publisher,
+    )
+
+
 def get_delete_user_usecase(
     user_repository: UserRepository = Depends(get_user_repository),
     group_repository: GroupRepository = Depends(get_group_repository),
@@ -322,6 +337,9 @@ def get_delete_user_usecase(
     service_account_revocation_service: ServiceAccountRevocationService = Depends(
         get_service_account_revocation_service
     ),
+    service_account_departure_notice_service: ServiceAccountDepartureNoticeService = Depends(
+        get_service_account_departure_notice_service
+    ),
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -335,6 +353,7 @@ def get_delete_user_usecase(
         time_provider,
         auth_session_repository,
         service_account_revocation_service,
+        service_account_departure_notice_service,
     )
 
 
@@ -681,6 +700,9 @@ def get_remove_user_from_group_usecase(
     group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
+    service_account_departure_notice_service: ServiceAccountDepartureNoticeService = Depends(
+        get_service_account_departure_notice_service
+    ),
 ):
     return RemoveUserFromGroupUseCase(
         user_repository,
@@ -688,6 +710,7 @@ def get_remove_user_from_group_usecase(
         group_member_repository,
         event_publisher,
         group_event_repository,
+        service_account_departure_notice_service,
     )
 
 

@@ -103,3 +103,46 @@ def test_given_a_lifecycle_on_a_personal_group_when_reading_its_history_then_eac
         assert event["actor"]["display_name"]
     assert account["token"] not in history.text
     assert rotated.json()["token"] not in history.text
+
+
+def test_given_a_co_owner_who_issued_a_token_when_they_leave_then_the_account_is_flagged_until_renewed(
+    authenticated_admin_client, client_factory, team_group_id, caplog
+):
+    email, password = "co-owner@example.com", "SecurePassword123!"
+    created = authenticated_admin_client.post(
+        "/api/users", json={"username": "co-owner", "email": email, "name": "Co Owner", "password": password}
+    )
+    assert created.status_code in (200, 201), created.text
+    co_owner_id = created.json()["id"]
+    assert authenticated_admin_client.post(
+        f"/api/groups/{team_group_id}/members", json={"user_id": co_owner_id}
+    ).status_code in (200, 201, 204)
+    assert (
+        authenticated_admin_client.post(
+            f"/api/groups/{team_group_id}/owners", json={"user_id": co_owner_id}
+        ).status_code
+        == 201
+    )
+    co_owner = client_factory()
+    assert co_owner.post("/api/auth/login", json={"email": email, "password": password}).status_code == 200
+    account = _create(co_owner, team_group_id)
+    assert account.status_code == 201, account.text
+
+    def flagged():
+        listed = authenticated_admin_client.get(SERVICE_ACCOUNTS, params={"group_id": team_group_id}).json()
+        return [item["issued_by_former_member"] for item in listed["items"]]
+
+    assert flagged() == [False]
+
+    with caplog.at_level(
+        "ERROR", logger="notification_context.application.use_cases.notify_service_account_issuer_left_use_case"
+    ):
+        left = co_owner.delete(f"/api/groups/{team_group_id}/members/{co_owner_id}")
+    assert left.status_code in (200, 204), left.text
+    # SMTP is unreachable in tests: the logged failure proves the remaining owners' email was attempted.
+    assert any("service-account renewal email" in record.getMessage() for record in caplog.records)
+    assert flagged() == [True]
+
+    rotated = authenticated_admin_client.post(f"{SERVICE_ACCOUNTS}/{account.json()['id']}/rotate")
+    assert rotated.status_code == 200, rotated.text
+    assert flagged() == [False]
