@@ -73,12 +73,14 @@ from identity_access_management_context.adapters.secondary import (
 from identity_access_management_context.domain.events import (
     ExtensionPairedEvent,
     OwnerAddedToGroupEvent,
+    ServiceAccountIssuerLeftGroupEvent,
     UserDeletedEvent,
 )
 from monitoring import setup_logging, setup_monitoring
 from notification_context.adapters.primary.events import (
     ExtensionPairedEventSubscriber,
     GroupOwnerPromotedEventSubscriber,
+    ServiceAccountIssuerLeftEventSubscriber,
     UserDeletedEventSubscriber,
     VaultStateChangedEventSubscriber,
 )
@@ -91,6 +93,7 @@ from notification_context.adapters.secondary import (
 from notification_context.application.use_cases import (
     NotifyExtensionPairedUseCase,
     NotifyGroupOwnerPromotedUseCase,
+    NotifyServiceAccountIssuerLeftUseCase,
 )
 from password_management_context.adapters.primary.fastapi.routes import (
     get_password_management_router,
@@ -309,6 +312,14 @@ async def lifespan(app: FastAPI):
     )
     extension_paired_subscriber = ExtensionPairedEventSubscriber(notify_extension_paired_use_case)
     domain_event_publisher.subscribe(ExtensionPairedEvent, extension_paired_subscriber.handle)
+
+    # Notification: someone left a group holding service account tokens they issued
+    # (subscribes to ServiceAccountIssuerLeftGroupEvent). Tells the remaining owners what to renew.
+    notify_issuer_left_use_case = NotifyServiceAccountIssuerLeftUseCase(
+        PrivateApiRecipientGateway(UserContactInfoApi(session_maker=SessionLocal)), email_gateway, app_base_url=base_url
+    )
+    issuer_left_subscriber = ServiceAccountIssuerLeftEventSubscriber(notify_issuer_left_use_case)
+    domain_event_publisher.subscribe(ServiceAccountIssuerLeftGroupEvent, issuer_left_subscriber.handle)
 
     # Notification: drop a deleted user's notification preferences (subscribes to UserDeletedEvent)
     user_deleted_subscriber = UserDeletedEventSubscriber(session_maker=SessionLocal)

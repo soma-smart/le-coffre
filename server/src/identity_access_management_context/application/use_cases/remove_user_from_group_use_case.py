@@ -7,6 +7,8 @@ from identity_access_management_context.application.gateways import (
     GroupRepository,
     UserRepository,
 )
+from identity_access_management_context.application.services import ServiceAccountDepartureNoticeService
+from identity_access_management_context.domain.entities import Group
 from identity_access_management_context.domain.events import UserRemovedFromGroupEvent
 from identity_access_management_context.domain.exceptions import (
     CannotModifyPersonalGroupException,
@@ -28,12 +30,14 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         group_member_repository: GroupMemberRepository,
         event_publisher: DomainEventPublisher,
         group_event_repository: GroupEventRepository,
+        service_account_departure_notice_service: ServiceAccountDepartureNoticeService,
     ):
         self.user_repository = user_repository
         self.group_repository = group_repository
         self.group_member_repository = group_member_repository
         self._event_publisher = event_publisher
         self._group_event_repository = group_event_repository
+        self._service_account_departure_notice_service = service_account_departure_notice_service
 
     def execute(self, command: RemoveUserFromGroupCommand) -> None:
         group = self.group_repository.get_by_id(command.group_id)
@@ -53,7 +57,7 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         if not self.group_member_repository.is_owner(command.group_id, command.user_id):
             # Conditional delete: a promotion since the read above leaves the row in place.
             if self.group_member_repository.remove_non_owner_member(command.group_id, command.user_id):
-                self._record_removal(command)
+                self._record_removal(command, group)
                 return
             if not self.group_member_repository.is_member(command.group_id, command.user_id):
                 raise UserNotMemberOfGroupException(command.user_id, command.group_id)
@@ -65,9 +69,13 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
             raise CannotRemoveLastOwnerException(command.user_id, command.group_id)
 
         self.group_member_repository.remove_member(command.group_id, command.user_id)
-        self._record_removal(command)
+        self._record_removal(command, group)
 
-    def _record_removal(self, command: RemoveUserFromGroupCommand) -> None:
+    def _record_removal(self, command: RemoveUserFromGroupCommand, group: Group) -> None:
+        user = self.user_repository.get_by_id(command.user_id)
+        if user is not None:
+            self._service_account_departure_notice_service.notify_departure(user.id, user.name, [group])
+
         event = UserRemovedFromGroupEvent(
             group_id=command.group_id,
             user_id=command.user_id,

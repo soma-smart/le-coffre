@@ -17,6 +17,7 @@ from .service_account import (
     ServiceAccountsListedEvent,
     ServiceAccountTokenRotatedEvent,
 )
+from .service_account_issuer_left_group_event import ServiceAccountIssuerLeftGroupEvent
 from .sso_configured_event import SsoConfiguredEvent
 from .sso_login_event import SsoLoginEvent
 from .token_authentication_failed_event import TokenAuthenticationFailedEvent
@@ -52,4 +53,5 @@ __all__ = [
     "ServiceAccountTokenRotatedEvent",
     "ServiceAccountRevokedEvent",
     "ServiceAccountsListedEvent",
+    "ServiceAccountIssuerLeftGroupEvent",
 ]

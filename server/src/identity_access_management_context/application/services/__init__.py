@@ -9,6 +9,7 @@ from .extension_revocation_recording_service import (
     REVOCATION_REASON_USER_REQUEST,
     ExtensionRevocationRecordingService,
 )
+from .service_account_departure_notice_service import ServiceAccountDepartureNoticeService
 from .service_account_permission_service import ServiceAccountPermissionService
 from .service_account_revocation_service import ServiceAccountRevocationService
 from .sso_configuration_decrypting_service import SsoConfigurationDecryptingService
@@ -28,6 +29,7 @@ __all__ = [
     "UserCreationService",
     "UserManagementService",
     "SsoConfigurationDecryptingService",
+    "ServiceAccountDepartureNoticeService",
     "ServiceAccountPermissionService",
     "ServiceAccountRevocationService",
 ]

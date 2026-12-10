@@ -485,6 +485,14 @@ function usageLabel(account: ServiceAccount): { text: string; exact?: string } {
               :value="t(`common.serviceAccountStatus.${statusOf(account)}`)"
               :severity="severityFor(account)"
             />
+            <Tag
+              v-if="isActive(account) && account.issuedByFormerMember"
+              :value="t('components.serviceAccountsModal.issuedByFormerMember')"
+              :title="t('components.serviceAccountsModal.issuedByFormerMemberHint')"
+              severity="warn"
+              icon="pi pi-exclamation-triangle"
+              data-testid="issued-by-former-member"
+            />
           </div>
           <div class="text-sm text-muted-color">
             <!-- Relative, with the exact timestamp on hover: an absolute date is

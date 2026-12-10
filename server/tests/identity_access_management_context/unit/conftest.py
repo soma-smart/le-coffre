@@ -4,6 +4,7 @@ import pytest
 
 from identity_access_management_context.application.gateways import SsoUserInfo
 from identity_access_management_context.application.services import (
+    ServiceAccountDepartureNoticeService,
     ServiceAccountPermissionService,
     ServiceAccountRevocationService,
 )
@@ -224,6 +225,21 @@ def service_account_revocation_service(
         token_credential_record_repository,
         event_publisher,
         time_provider,
+    )
+
+
+@pytest.fixture
+def service_account_departure_notice_service(
+    service_account_repository,
+    service_account_event_repository,
+    group_member_repository,
+    event_publisher,
+):
+    return ServiceAccountDepartureNoticeService(
+        service_account_repository,
+        service_account_event_repository,
+        group_member_repository,
+        event_publisher,
     )
 
 

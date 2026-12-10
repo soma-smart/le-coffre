@@ -14,6 +14,7 @@ from identity_access_management_context.application.gateways import (
 from identity_access_management_context.application.services import (
     REVOCATION_REASON_USER_DELETED,
     ExtensionRevocationRecordingService,
+    ServiceAccountDepartureNoticeService,
     ServiceAccountRevocationService,
 )
 from identity_access_management_context.domain.entities import Group, PersonalGroup
@@ -40,6 +41,7 @@ class DeleteUserUseCase(TracedUseCase):
         time_provider: TimeGateway,
         auth_session_repository: AuthSessionRepository,
         service_account_revocation_service: ServiceAccountRevocationService,
+        service_account_departure_notice_service: ServiceAccountDepartureNoticeService,
     ):
         self.user_repository = user_repository
         self.group_repository = group_repository
@@ -52,6 +54,7 @@ class DeleteUserUseCase(TracedUseCase):
         self._time_provider = time_provider
         self._auth_session_repository = auth_session_repository
         self._service_account_revocation_service = service_account_revocation_service
+        self._service_account_departure_notice_service = service_account_departure_notice_service
 
     def execute(self, command: DeleteUserCommand) -> None:
         AdminPermissionChecker().ensure_admin(command.requesting_user, "delete users")
@@ -60,7 +63,8 @@ class DeleteUserUseCase(TracedUseCase):
         # Refused before any side effect. A service account's id would otherwise lose
         # its token below, then fail on the missing user row: an active account left
         # with no token, that its owners cannot renew.
-        if self.user_repository.get_by_id(user_id) is None:
+        user = self.user_repository.get_by_id(user_id)
+        if user is None:
             raise UserNotFoundError(user_id)
 
         # Cut the user's one-time links first. They grant anonymous reads that
@@ -100,13 +104,18 @@ class DeleteUserUseCase(TracedUseCase):
         personal_group = self.group_repository.get_by_principal_id(user_id)
         personal_group_id = personal_group.id if personal_group else None
 
-        orphaned_groups = [
-            group
-            for group in self.group_repository.get_all()
-            if not group.is_personal
-            and self.group_member_repository.is_owner(group.id, user_id)
-            and self.group_member_repository.count_owners(group.id) == 1
-        ]
+        orphaned_groups: list[Group] = []
+        surviving_groups: list[Group] = []
+        for group in self.group_repository.get_all():
+            if group.is_personal or not self.group_member_repository.is_member(group.id, user_id):
+                continue
+            if (
+                self.group_member_repository.is_owner(group.id, user_id)
+                and self.group_member_repository.count_owners(group.id) == 1
+            ):
+                orphaned_groups.append(group)
+            else:
+                surviving_groups.append(group)
 
         # Revoke the service accounts of every group about to go
         doomed_groups: list[Group | PersonalGroup] = list(orphaned_groups)
@@ -120,6 +129,7 @@ class DeleteUserUseCase(TracedUseCase):
 
         # Remove user from all remaining groups (including as owner/member) in one operation
         self.group_member_repository.remove_principal_from_all_groups(user_id)
+        self._service_account_departure_notice_service.notify_departure(user_id, user.name, surviving_groups)
 
         # Takes the user's credentials of every kind with it.
         self.user_repository.delete(user_id)

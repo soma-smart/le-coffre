@@ -1436,6 +1436,12 @@ export type ServiceAccountSummary = {
      * Last Used At
      */
     last_used_at: string | null;
+    /**
+     * Issued By Former Member
+     *
+     * True when the current token was issued by someone no longer in the group. Renewing the token clears it.
+     */
+    issued_by_former_member: boolean;
 };
 
 /**

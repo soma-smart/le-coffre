@@ -802,7 +802,9 @@
       "creatorDeleted": "a deleted user",
       "lastUsedLabel": "· used {relative}",
       "neverUsedLabel": "· never used",
-      "newTokenNeverUsedLabel": "· new token never used"
+      "newTokenNeverUsedLabel": "· new token never used",
+      "issuedByFormerMember": "Token issued by someone who left the group",
+      "issuedByFormerMemberHint": "Renew this token, or revoke the account if it is no longer used"
     },
     "serviceAccountConnectionGuide": {
       "title": "Connect an automation",
