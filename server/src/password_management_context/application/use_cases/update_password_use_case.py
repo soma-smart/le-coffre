@@ -1,6 +1,9 @@
+import logging
+
 from password_management_context.application.commands import UpdatePasswordCommand
 from password_management_context.application.gateways import (
     GroupAccessGateway,
+    OneTimeLinkRepository,
     PasswordEncryptionGateway,
     PasswordEventRepository,
     PasswordPermissionsRepository,
@@ -17,8 +20,10 @@ from password_management_context.domain.exceptions import (
     PasswordNotFoundError,
     UserNotOwnerOfGroupError,
 )
-from shared_kernel.application.gateways import DomainEventPublisher
+from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
+
+logger = logging.getLogger(__name__)
 
 
 class UpdatePasswordUseCase(TracedUseCase):
@@ -30,6 +35,8 @@ class UpdatePasswordUseCase(TracedUseCase):
         group_access_gateway: GroupAccessGateway,
         event_publisher: DomainEventPublisher,
         password_event_repository: PasswordEventRepository,
+        one_time_link_repository: OneTimeLinkRepository,
+        time_gateway: TimeGateway,
     ):
         self.password_repository = password_repository
         self.password_encryption_gateway = password_encryption_gateway
@@ -37,6 +44,8 @@ class UpdatePasswordUseCase(TracedUseCase):
         self.group_access_gateway = group_access_gateway
         self.event_publisher = event_publisher
         self.password_event_repository = password_event_repository
+        self.one_time_link_repository = one_time_link_repository
+        self.time_gateway = time_gateway
 
     def execute(self, new_password: UpdatePasswordCommand) -> None:
         existing_password = self.password_repository.get_by_id(new_password.id)
@@ -67,11 +76,13 @@ class UpdatePasswordUseCase(TracedUseCase):
         has_login_changed = False
         has_url_changed = False
 
-        if new_password.password:
-            new_encrypted = self.password_encryption_gateway.encrypt(new_password.password)
-            if new_encrypted != existing_password.encrypted_value:
-                existing_password.encrypted_value = new_encrypted
-                has_password_changed = True
+        # Compared in clear: the cipher is salted, so the same value never
+        # encrypts to the same text twice.
+        if new_password.password and new_password.password != self.password_encryption_gateway.decrypt(
+            existing_password.encrypted_value
+        ):
+            existing_password.encrypted_value = self.password_encryption_gateway.encrypt(new_password.password)
+            has_password_changed = True
 
         if new_password.name != existing_password.name:
             existing_password.name = new_password.name
@@ -105,6 +116,9 @@ class UpdatePasswordUseCase(TracedUseCase):
         if not anything_changed:
             return
 
+        if has_password_changed:
+            self._revoke_links_to_previous_secret(existing_password.id)
+
         self.password_repository.update(existing_password)
 
         event = PasswordUpdatedEvent(
@@ -118,3 +132,15 @@ class UpdatePasswordUseCase(TracedUseCase):
         )
         event_storage_service = PasswordEventStorageService(self.password_event_repository)
         event_storage_service.store_event(event)
+
+    def _revoke_links_to_previous_secret(self, password_id) -> None:
+        # Before the new value is written: should that write fail, the links are
+        # already dead and the old secret is still in place, never the reverse.
+        revoked = self.one_time_link_repository.revoke_active_for_password(
+            password_id, self.time_gateway.get_current_time()
+        )
+        if revoked:
+            logger.info(
+                "One-time links revoked on secret change",
+                extra={"password_id": str(password_id), "revoked_count": revoked},
+            )

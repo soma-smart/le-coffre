@@ -5,6 +5,7 @@ from identity_access_management_context.application.gateways import (
     GroupEventRepository,
     GroupMemberRepository,
     GroupRepository,
+    OneTimeLinkRevocationGateway,
     UserRepository,
 )
 from identity_access_management_context.domain.events import UserRemovedFromGroupEvent
@@ -28,12 +29,14 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         group_member_repository: GroupMemberRepository,
         event_publisher: DomainEventPublisher,
         group_event_repository: GroupEventRepository,
+        one_time_link_revocation_gateway: OneTimeLinkRevocationGateway,
     ):
         self.user_repository = user_repository
         self.group_repository = group_repository
         self.group_member_repository = group_member_repository
         self._event_publisher = event_publisher
         self._group_event_repository = group_event_repository
+        self._one_time_link_revocation_gateway = one_time_link_revocation_gateway
 
     def execute(self, command: RemoveUserFromGroupCommand) -> None:
         group = self.group_repository.get_by_id(command.group_id)
@@ -68,6 +71,10 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         self._record_removal(command)
 
     def _record_removal(self, command: RemoveUserFromGroupCommand) -> None:
+        # A link the leaver issued reads on their behalf: cut those on passwords
+        # this group was their only way to read.
+        self._one_time_link_revocation_gateway.revoke_unreadable_for_user(command.user_id)
+
         event = UserRemovedFromGroupEvent(
             group_id=command.group_id,
             user_id=command.user_id,

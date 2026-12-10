@@ -26,3 +26,8 @@ class RevokeAllOneTimeLinksForUserCommand:
 class ListMyOneTimeLinksCommand:
     requesting_principal_id: UUID
     include_inactive: bool = False
+
+
+@dataclass
+class RevokeUnreadableOneTimeLinksForCreatorCommand:
+    creator_id: UUID

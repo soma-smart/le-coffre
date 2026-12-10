@@ -95,6 +95,14 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
             ]
         )
 
+    def revoke_active_for_password(self, password_id: UUID, now: datetime) -> int:
+        revoked = 0
+        for link in self.storage.values():
+            if link.password_id == password_id and self._redeemable(link, now):
+                link.mark_revoked(now)
+                revoked += 1
+        return revoked
+
     def revoke_all_for_creator(self, created_by_principal_id: UUID, now: datetime) -> int:
         revoked = 0
         for link in self.storage.values():

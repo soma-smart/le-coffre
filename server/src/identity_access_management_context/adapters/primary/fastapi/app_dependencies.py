@@ -13,6 +13,9 @@ from config import (
 from identity_access_management_context.adapters.primary.private_api import (
     UserInfoApi,
 )
+from identity_access_management_context.adapters.secondary.group_access_gateway_adapter import (
+    GroupAccessGatewayAdapter,
+)
 from identity_access_management_context.adapters.secondary.private_api import (
     PrivateApiGroupUsageGateway,
     PrivateApiOneTimeLinkRevocationGateway,
@@ -119,7 +122,11 @@ from password_management_context.adapters.secondary import (
     SqlOneTimeLinkRepository,
     SqlPasswordPermissionsRepository,
 )
-from password_management_context.application.use_cases import IsGroupUsedUseCase
+from password_management_context.application.services import PasswordReadAccessService
+from password_management_context.application.use_cases import (
+    IsGroupUsedUseCase,
+    RevokeUnreadableOneTimeLinksForCreatorUseCase,
+)
 from security.client_ip import resolve_client_ip
 from shared_kernel.adapters.primary.dependencies import get_session
 from shared_kernel.adapters.secondary.utc_time_gateway import UtcTimeGateway
@@ -215,7 +222,17 @@ def get_one_time_link_revocation_gateway(
     session: Session = Depends(get_session),
 ) -> OneTimeLinkRevocationGateway:
     one_time_link_repository = SqlOneTimeLinkRepository(session)
-    revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, UtcTimeGateway())
+    time_gateway = UtcTimeGateway()
+    read_access_service = PasswordReadAccessService(
+        SqlPasswordPermissionsRepository(session),
+        GroupAccessGatewayAdapter(
+            SqlGroupRepository(session), SqlGroupMemberRepository(session), SqlServiceAccountRepository(session)
+        ),
+    )
+    revoke_unreadable_use_case = RevokeUnreadableOneTimeLinksForCreatorUseCase(
+        one_time_link_repository, read_access_service, time_gateway
+    )
+    revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, time_gateway, revoke_unreadable_use_case)
     return PrivateApiOneTimeLinkRevocationGateway(revocation_api)
 
 
@@ -681,6 +698,7 @@ def get_remove_user_from_group_usecase(
     group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
+    one_time_link_revocation_gateway: OneTimeLinkRevocationGateway = Depends(get_one_time_link_revocation_gateway),
 ):
     return RemoveUserFromGroupUseCase(
         user_repository,
@@ -688,6 +706,7 @@ def get_remove_user_from_group_usecase(
         group_member_repository,
         event_publisher,
         group_event_repository,
+        one_time_link_revocation_gateway,
     )
 
 

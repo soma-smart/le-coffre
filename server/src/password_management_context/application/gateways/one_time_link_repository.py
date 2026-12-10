@@ -79,6 +79,14 @@ class OneTimeLinkRepository(Protocol):
         """How many links the equivalent list_for_creator would have without its limit"""
         ...
 
+    def revoke_active_for_password(self, password_id: UUID, now: datetime) -> int:
+        """Revoke the still-redeemable links of one password, returning the count.
+
+        Read and expired links are left alone: only a link that could still be
+        read is cut, and a read timestamp is never overwritten.
+        """
+        ...
+
     def revoke_all_for_creator(self, created_by_principal_id: UUID, now: datetime) -> int:
         """Revoke every still-redeemable link a user issued, returning the count.
 

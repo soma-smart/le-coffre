@@ -20,7 +20,12 @@ from identity_access_management_context.domain.exceptions import (
 )
 from tests.fakes.fake_domain_event_publisher import FakeDomainEventPublisher
 
-from ..fakes import FakeGroupMemberRepository, FakeGroupRepository, FakeUserRepository
+from ..fakes import (
+    FakeGroupMemberRepository,
+    FakeGroupRepository,
+    FakeOneTimeLinkRevocationGateway,
+    FakeUserRepository,
+)
 
 
 @pytest.fixture
@@ -30,6 +35,7 @@ def use_case(
     group_member_repository: FakeGroupMemberRepository,
     event_publisher,
     group_event_repository,
+    one_time_link_revocation_gateway: FakeOneTimeLinkRevocationGateway,
 ):
     return RemoveUserFromGroupUseCase(
         user_repository=user_repository,
@@ -37,6 +43,7 @@ def use_case(
         group_member_repository=group_member_repository,
         event_publisher=event_publisher,
         group_event_repository=group_event_repository,
+        one_time_link_revocation_gateway=one_time_link_revocation_gateway,
     )
 
 
@@ -561,3 +568,62 @@ def test_given_member_promoted_while_owner_removes_them_then_raise_cannot_remove
         use_case.execute(command)
 
     assert group_member_repository.is_owner(group_id, member_id)
+
+
+# ── One-time links of whoever leaves ──────────────────────────────────
+
+OWNER_ID = UUID("123e4567-e89b-12d3-a456-426614174000")
+CO_OWNER_ID = UUID("423e4567-e89b-12d3-a456-426614174003")
+MEMBER_ID = UUID("323e4567-e89b-12d3-a456-426614174002")
+TEAM_ID = UUID("223e4567-e89b-12d3-a456-426614174001")
+
+
+def _team(
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+    group_member_repository: FakeGroupMemberRepository,
+    co_owner: bool = False,
+) -> None:
+    for user_id, name in ((OWNER_ID, "owner"), (CO_OWNER_ID, "co"), (MEMBER_ID, "member")):
+        user_repository.save(User(id=user_id, username=name, email=f"{name}@example.com", name=name))
+    group_repository.save_group(Group(id=TEAM_ID, name="Development Team", is_personal=False))
+    group_member_repository.add_member(TEAM_ID, OWNER_ID, is_owner=True)
+    if co_owner:
+        group_member_repository.add_member(TEAM_ID, CO_OWNER_ID, is_owner=True)
+    group_member_repository.add_member(TEAM_ID, MEMBER_ID, is_owner=False)
+
+
+@pytest.mark.parametrize(
+    ("requester_id", "user_id"),
+    [(OWNER_ID, MEMBER_ID), (MEMBER_ID, MEMBER_ID), (OWNER_ID, OWNER_ID)],
+    ids=["member excluded", "member leaves", "owner leaves"],
+)
+def test_given_a_departure_when_removing_then_revoke_the_links_the_leaver_can_no_longer_read(
+    use_case: RemoveUserFromGroupUseCase,
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+    group_member_repository: FakeGroupMemberRepository,
+    one_time_link_revocation_gateway: FakeOneTimeLinkRevocationGateway,
+    requester_id: UUID,
+    user_id: UUID,
+):
+    _team(user_repository, group_repository, group_member_repository, co_owner=True)
+
+    use_case.execute(RemoveUserFromGroupCommand(requester_id=requester_id, group_id=TEAM_ID, user_id=user_id))
+
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == [user_id]
+
+
+def test_given_a_refused_departure_when_removing_then_revoke_no_link(
+    use_case: RemoveUserFromGroupUseCase,
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+    group_member_repository: FakeGroupMemberRepository,
+    one_time_link_revocation_gateway: FakeOneTimeLinkRevocationGateway,
+):
+    _team(user_repository, group_repository, group_member_repository)
+
+    with pytest.raises(CannotRemoveLastOwnerException):
+        use_case.execute(RemoveUserFromGroupCommand(requester_id=OWNER_ID, group_id=TEAM_ID, user_id=OWNER_ID))
+
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == []
