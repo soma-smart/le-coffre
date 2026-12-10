@@ -55,7 +55,7 @@ def add_member_to_group(
     - **group_id**: ID of the group (path parameter)
     - **user_id**: ID of the user to add as a member
     - **Authorization**: Bearer token required (access_token cookie)
-    - **Permission**: Only group owners can add members
+    - **Permission**: Group owners and administrators can add members
 
     The user will be added as a regular member (not an owner).
     Cannot add members to personal groups.
@@ -63,7 +63,7 @@ def add_member_to_group(
     """
     try:
         command = AddUserToGroupCommand(
-            requester_id=current_user.user_id,
+            requesting_user=current_user.to_authenticated_user(),
             group_id=group_id,
             user_id=request.user_id,
         )

@@ -73,9 +73,13 @@ const DialogStub = defineComponent({
   },
 })
 
-async function mountModal(groupRepository: InMemoryGroupRepository, group: Group | null) {
+async function mountModal(
+  groupRepository: InMemoryGroupRepository,
+  group: Group | null,
+  viewer: User = currentUser,
+) {
   const userRepository = new InMemoryUserRepository()
-    .setCurrent(currentUser)
+    .setCurrent(viewer)
     .seed({ ...currentUser, id: 'member-1', name: 'Member One', email: 'member1@example.com' })
     .seed({ ...currentUser, id: 'owner-2', name: 'Owner Two', email: 'owner2@example.com' })
 
@@ -187,5 +191,26 @@ describe('GroupDetailsModal leave action', () => {
       id: freshAlpha.id,
       members: expect.arrayContaining(['member-2']),
     })
+  })
+})
+
+describe('GroupDetailsModal add member action', () => {
+  // By label: the add dialog's own confirm button carries the same icon.
+  const addMemberButton = (wrapper: Awaited<ReturnType<typeof mountModal>>) =>
+    wrapper.findAll('button').some((button) => button.text() === 'Add Member')
+
+  it('is offered to an administrator who is not in the group', async () => {
+    const group: Group = { ...groupAlpha, owners: ['owner-2'], members: [] }
+    const admin: User = { ...currentUser, roles: ['admin'] }
+    const wrapper = await mountModal(new InMemoryGroupRepository().seed(group), group, admin)
+
+    expect(addMemberButton(wrapper)).toBe(true)
+  })
+
+  it('is not offered to a plain member', async () => {
+    const group: Group = { ...groupAlpha, owners: ['owner-2'], members: [USER_ID] }
+    const wrapper = await mountModal(new InMemoryGroupRepository().seed(group), group)
+
+    expect(addMemberButton(wrapper)).toBe(false)
   })
 })
