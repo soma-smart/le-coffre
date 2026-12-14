@@ -3,6 +3,7 @@ from uuid import UUID
 
 from password_management_context.application.gateways import OneTimeLinkRepository
 from password_management_context.domain.entities import OneTimeLink
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 
 
 class FakeOneTimeLinkRepository(OneTimeLinkRepository):
@@ -95,11 +96,13 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
             ]
         )
 
-    def revoke_active_for_password(self, password_id: UUID, now: datetime) -> int:
+    def revoke_active_for_password(
+        self, password_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None
+    ) -> int:
         revoked = 0
         for link in self.storage.values():
             if link.password_id == password_id and self._redeemable(link, now):
-                link.mark_revoked(now)
+                link.mark_revoked(now, reason)
                 revoked += 1
         return revoked
 
@@ -124,11 +127,11 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
         link.mark_read(now)
         return True
 
-    def revoke(self, link_id: UUID, now: datetime) -> bool:
+    def revoke(self, link_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None) -> bool:
         link = self.storage.get(link_id)
         if link is None or link.is_consumed() or link.is_revoked():
             return False
-        link.mark_revoked(now)
+        link.mark_revoked(now, reason)
         return True
 
     def delete_for_password(self, password_id: UUID) -> None:

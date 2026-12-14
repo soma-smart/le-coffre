@@ -413,6 +413,39 @@ def test_changing_the_secret_revokes_its_links_but_renaming_it_does_not(
     assert "N3w-S3cret!value" not in consumed.text
     print("✓ A new secret value cuts the links issued before it")
 
+    history = admin_client.get(f"/api/passwords/{password_id}/one-time-links?include_inactive=true").json()
+    reasons = {link["id"]: link["revocation_reason"] for link in history["links"]}
+    assert reasons[rotated_link["id"]] == "secret_changed"
+    assert reasons[renamed_link["id"]] is None
+
+
+def test_an_owner_can_keep_the_links_alive_when_changing_the_secret(
+    authenticated_admin_client,
+    admin_personal_group_id,
+    unauthenticated_client,
+    setup,
+):
+    admin_client = authenticated_admin_client
+    password_id = _create_password(admin_client, admin_personal_group_id)
+    link = admin_client.post(f"/api/passwords/{password_id}/one-time-links", json={}).json()
+
+    rotated = admin_client.put(
+        f"/api/passwords/{password_id}",
+        json={
+            "name": "One-time link target",
+            "password": "N3w-S3cret!value",
+            "folder": "Work",
+            "login": LOGIN,
+            "url": URL,
+            "keep_one_time_links": True,
+        },
+    )
+
+    assert rotated.status_code == 201
+    consumed = unauthenticated_client.post("/api/one-time-links/consume", json={"token": link["token"]})
+    assert consumed.status_code == 200
+    assert consumed.json()["password"] == "N3w-S3cret!value"
+
 
 def _leaver_with_a_link_on_a_team_password(admin_client, client_factory) -> tuple:
     """A user who owns a team password and issued a link on it, then leaves the team.

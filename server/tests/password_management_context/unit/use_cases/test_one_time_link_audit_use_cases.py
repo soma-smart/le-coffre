@@ -34,7 +34,7 @@ from password_management_context.domain.exceptions import (
     OneTimeLinkNotFoundError,
     OneTimeLinkRevokedError,
 )
-from password_management_context.domain.value_objects import PasswordPermission
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason, PasswordPermission
 from shared_kernel.adapters.primary.exceptions import NotAdminError
 from shared_kernel.domain.entities import AuthenticatedUser
 from shared_kernel.domain.value_objects import ADMIN_ROLE
@@ -404,6 +404,9 @@ def test_revoking_unreadable_links_cuts_only_the_live_links_the_creator_can_no_l
 
     assert revoked == 1
     assert one_time_link_repository.storage[lost.id].is_revoked()
+    assert (
+        one_time_link_repository.storage[lost.id].revocation_reason == OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS
+    )
     assert not one_time_link_repository.storage[already_read.id].is_revoked()
     assert not one_time_link_repository.storage[still_readable.id].is_revoked()
     assert not one_time_link_repository.storage[bobs.id].is_revoked()
@@ -428,6 +431,18 @@ def test_revoking_unreadable_links_spares_a_password_still_read_through_a_share(
     assert not one_time_link_repository.storage[created.id].is_revoked()
 
 
+def test_my_listing_says_a_link_was_revoked_because_i_lost_access(
+    create_use_case, revoke_unreadable_use_case, my_list_use_case, group_access_gateway, owned_password
+):
+    _issue(create_use_case, user_id=ALICE)
+    group_access_gateway._group_owners[GROUP_ID].discard(ALICE)
+    revoke_unreadable_use_case.execute(RevokeUnreadableOneTimeLinksForCreatorCommand(creator_id=ALICE))
+
+    result = my_list_use_case.execute(ListMyOneTimeLinksCommand(requesting_principal_id=ALICE, include_inactive=True))
+
+    assert result.links[0].revocation_reason == "creator_lost_access"
+
+
 # ── The rule this feature exists for ──────────────────────────────────
 
 
@@ -443,6 +458,8 @@ def test_issuer_can_revoke_their_own_link_after_losing_ownership(
     revoke_use_case.execute(RevokeOneTimeLinkCommand(link_id=created.id, requesting_principal_id=ALICE))
 
     assert one_time_link_repository.storage[created.id].is_revoked()
+    # A hand-made revocation needs no explanation in the listings.
+    assert one_time_link_repository.storage[created.id].revocation_reason is None
 
 
 def test_a_stranger_still_cannot_revoke_someone_elses_link(create_use_case, revoke_use_case, owned_password):

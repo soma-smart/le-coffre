@@ -10,7 +10,11 @@ from password_management_context.domain.exceptions import (
     NotPasswordOwnerError,
     PasswordNotFoundError,
 )
-from password_management_context.domain.value_objects import OneTimeLinkLifetime, OneTimeLinkToken
+from password_management_context.domain.value_objects import (
+    OneTimeLinkLifetime,
+    OneTimeLinkRevocationReason,
+    OneTimeLinkToken,
+)
 from tests.fakes import FakeDomainEventPublisher
 from tests.shared_kernel.fakes import FakeTimeGateway
 
@@ -324,7 +328,12 @@ def _link(repository: FakeOneTimeLinkRepository, lifetime_seconds: int = 3600) -
     return link
 
 
-def _update(use_case: UpdatePasswordUseCase, name: str = "original", password: str | None = None) -> None:
+def _update(
+    use_case: UpdatePasswordUseCase,
+    name: str = "original",
+    password: str | None = None,
+    keep_one_time_links: bool = False,
+) -> None:
     use_case.execute(
         UpdatePasswordCommand(
             requester_id=REQUESTER_ID,
@@ -334,6 +343,7 @@ def _update(use_case: UpdatePasswordUseCase, name: str = "original", password: s
             folder="folder",
             login="original_login",
             url="original_url",
+            keep_one_time_links=keep_one_time_links,
         )
     )
 
@@ -348,6 +358,49 @@ def test_given_a_new_secret_when_updating_password_should_revoke_its_active_link
     _update(use_case, password="rotated")
 
     assert link.is_revoked()
+    assert link.revocation_reason == OneTimeLinkRevocationReason.SECRET_CHANGED
+
+
+def test_given_keep_one_time_links_when_updating_the_secret_should_leave_links_active_and_record_it(
+    use_case: UpdatePasswordUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    password_event_repository: FakePasswordEventRepository,
+    stored_password: Password,
+):
+    link = _link(one_time_link_repository)
+
+    _update(use_case, password="rotated", keep_one_time_links=True)
+
+    assert not link.is_revoked()
+    assert password_event_repository.events[-1]["event_data"]["one_time_links_kept"] is True
+
+
+def test_given_a_new_secret_without_keeping_links_when_updating_should_record_that_none_were_kept(
+    use_case: UpdatePasswordUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    password_event_repository: FakePasswordEventRepository,
+    stored_password: Password,
+):
+    _link(one_time_link_repository)
+
+    _update(use_case, password="rotated")
+
+    assert password_event_repository.events[-1]["event_data"]["one_time_links_kept"] is False
+
+
+def test_given_keep_one_time_links_and_only_a_new_name_when_updating_should_not_record_kept_links(
+    use_case: UpdatePasswordUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    password_event_repository: FakePasswordEventRepository,
+    stored_password: Password,
+):
+    """Nothing was at stake: the links would have survived a rename anyway."""
+    link = _link(one_time_link_repository)
+
+    _update(use_case, name="renamed", keep_one_time_links=True)
+
+    assert not link.is_revoked()
+    assert password_event_repository.events[-1]["event_data"]["one_time_links_kept"] is False
 
 
 def test_given_a_new_secret_when_updating_password_should_leave_read_and_expired_links_untouched(

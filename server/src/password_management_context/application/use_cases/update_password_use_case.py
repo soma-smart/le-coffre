@@ -20,6 +20,7 @@ from password_management_context.domain.exceptions import (
     PasswordNotFoundError,
     UserNotOwnerOfGroupError,
 )
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 
@@ -116,7 +117,8 @@ class UpdatePasswordUseCase(TracedUseCase):
         if not anything_changed:
             return
 
-        if has_password_changed:
+        one_time_links_kept = has_password_changed and new_password.keep_one_time_links
+        if has_password_changed and not one_time_links_kept:
             self._revoke_links_to_previous_secret(existing_password.id)
 
         self.password_repository.update(existing_password)
@@ -129,6 +131,7 @@ class UpdatePasswordUseCase(TracedUseCase):
             has_folder_changed=has_folder_changed,
             has_login_changed=has_login_changed,
             has_url_changed=has_url_changed,
+            one_time_links_kept=one_time_links_kept,
         )
         event_storage_service = PasswordEventStorageService(self.password_event_repository)
         event_storage_service.store_event(event)
@@ -137,7 +140,7 @@ class UpdatePasswordUseCase(TracedUseCase):
         # Before the new value is written: should that write fail, the links are
         # already dead and the old secret is still in place, never the reverse.
         revoked = self.one_time_link_repository.revoke_active_for_password(
-            password_id, self.time_gateway.get_current_time()
+            password_id, self.time_gateway.get_current_time(), OneTimeLinkRevocationReason.SECRET_CHANGED
         )
         if revoked:
             logger.info(

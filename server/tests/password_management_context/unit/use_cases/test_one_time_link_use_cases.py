@@ -33,7 +33,11 @@ from password_management_context.domain.exceptions import (
     PasswordNotFoundError,
     TooManyActiveOneTimeLinksError,
 )
-from password_management_context.domain.value_objects import OneTimeLinkToken, PasswordPermission
+from password_management_context.domain.value_objects import (
+    OneTimeLinkRevocationReason,
+    OneTimeLinkToken,
+    PasswordPermission,
+)
 from tests.shared_kernel.fakes import FakeTimeGateway
 
 from ..fakes import (
@@ -532,6 +536,22 @@ def test_given_a_consumed_link_when_listing_should_expose_when_it_was_read(
         ListOneTimeLinksCommand(password_id=PASSWORD_ID, requesting_principal_id=OWNER_ID, include_inactive=True)
     )
     assert with_history.links[0].read_at == T0
+
+
+def test_given_a_link_revoked_by_a_secret_change_when_listing_should_say_why(
+    create_use_case: CreateOneTimeLinkUseCase,
+    list_use_case: ListOneTimeLinksUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    owned_password: Password,
+):
+    _issue_link(create_use_case)
+    one_time_link_repository.revoke_active_for_password(PASSWORD_ID, T0, OneTimeLinkRevocationReason.SECRET_CHANGED)
+
+    result = list_use_case.execute(
+        ListOneTimeLinksCommand(password_id=PASSWORD_ID, requesting_principal_id=OWNER_ID, include_inactive=True)
+    )
+
+    assert result.links[0].revocation_reason == "secret_changed"
 
 
 def test_given_many_links_when_listing_should_cap_the_page_but_report_the_true_total(

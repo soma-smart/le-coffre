@@ -8,6 +8,7 @@ from password_management_context.adapters.secondary.sql import SqlOneTimeLinkRep
 from password_management_context.domain.entities import OneTimeLink
 from password_management_context.domain.value_objects import (
     OneTimeLinkLifetime,
+    OneTimeLinkRevocationReason,
     OneTimeLinkToken,
 )
 
@@ -422,3 +423,27 @@ def test_revoking_a_passwords_active_links_spares_read_expired_and_other_passwor
     assert not sql_one_time_link_repository.get_by_id(read.id).is_revoked()  # type: ignore[union-attr]
     assert not sql_one_time_link_repository.get_by_id(expired.id).is_revoked()  # type: ignore[union-attr]
     assert not sql_one_time_link_repository.get_by_id(other.id).is_revoked()  # type: ignore[union-attr]
+
+
+def test_revoking_with_a_reason_stores_it_and_a_plain_revoke_leaves_it_empty(
+    sql_one_time_link_repository: SqlOneTimeLinkRepository,
+):
+    by_secret_change = _build_link()
+    by_lost_access = _build_link(password_id=uuid4())
+    by_hand = _build_link(password_id=uuid4())
+    for link in (by_secret_change, by_lost_access, by_hand):
+        sql_one_time_link_repository.add(link)
+    later = T0 + timedelta(minutes=5)
+
+    sql_one_time_link_repository.revoke_active_for_password(
+        PASSWORD_ID, later, OneTimeLinkRevocationReason.SECRET_CHANGED
+    )
+    sql_one_time_link_repository.revoke(by_lost_access.id, later, OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS)
+    sql_one_time_link_repository.revoke(by_hand.id, later)
+
+    def reason(link):
+        return sql_one_time_link_repository.get_by_id(link.id).revocation_reason  # type: ignore[union-attr]
+
+    assert reason(by_secret_change) == OneTimeLinkRevocationReason.SECRET_CHANGED
+    assert reason(by_lost_access) == OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS
+    assert reason(by_hand) is None

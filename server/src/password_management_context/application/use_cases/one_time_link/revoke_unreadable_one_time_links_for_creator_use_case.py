@@ -3,6 +3,7 @@ import logging
 from password_management_context.application.commands import RevokeUnreadableOneTimeLinksForCreatorCommand
 from password_management_context.application.gateways import OneTimeLinkRepository
 from password_management_context.application.services import PasswordReadAccessService
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.application.gateways import TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 
@@ -41,7 +42,8 @@ class RevokeUnreadableOneTimeLinksForCreatorUseCase(TracedUseCase):
         revoked = sum(
             1
             for link in links
-            if link.password_id not in readable and self.one_time_link_repository.revoke(link.id, now)
+            if link.password_id not in readable
+            and self.one_time_link_repository.revoke(link.id, now, OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS)
         )
 
         if revoked:

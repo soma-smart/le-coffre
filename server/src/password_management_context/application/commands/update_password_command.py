@@ -11,3 +11,4 @@ class UpdatePasswordCommand:
     folder: str | None = None
     login: str | None = None
     url: str | None = None
+    keep_one_time_links: bool = False

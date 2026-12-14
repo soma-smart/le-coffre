@@ -28,6 +28,7 @@ from password_management_context.domain.exceptions import (
     OneTimeLinkNotFoundError,
     PasswordManagementDomainError,
 )
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.adapters.primary.dependencies import get_current_user
 from shared_kernel.adapters.primary.exceptions import NotAdminError
 from shared_kernel.domain.entities import ValidatedUser
@@ -53,6 +54,9 @@ class OneTimeLinkAuditItem(BaseModel):
     expires_at: datetime
     read_at: datetime | None
     revoked_at: datetime | None
+    revocation_reason: OneTimeLinkRevocationReason | None = Field(
+        default=None, description="Set when the link was revoked automatically, not by someone."
+    )
 
 
 class ListOneTimeLinkAuditResponseModel(BaseModel):
@@ -78,6 +82,7 @@ def _to_model(result: ListOneTimeLinkAuditResponse) -> ListOneTimeLinkAuditRespo
                 expires_at=link.expires_at,
                 read_at=link.read_at,
                 revoked_at=link.revoked_at,
+                revocation_reason=link.revocation_reason,
             )
             for link in result.links
         ],

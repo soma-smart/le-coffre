@@ -3,6 +3,7 @@ from typing import Protocol
 from uuid import UUID
 
 from password_management_context.domain.entities import OneTimeLink
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 
 
 class OneTimeLinkRepository(Protocol):
@@ -79,7 +80,9 @@ class OneTimeLinkRepository(Protocol):
         """How many links the equivalent list_for_creator would have without its limit"""
         ...
 
-    def revoke_active_for_password(self, password_id: UUID, now: datetime) -> int:
+    def revoke_active_for_password(
+        self, password_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None
+    ) -> int:
         """Revoke the still-redeemable links of one password, returning the count.
 
         Read and expired links are left alone: only a link that could still be
@@ -109,7 +112,7 @@ class OneTimeLinkRepository(Protocol):
         """
         ...
 
-    def revoke(self, link_id: UUID, now: datetime) -> bool:
+    def revoke(self, link_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None) -> bool:
         """Atomically mark the link as revoked.
 
         Returns False when the link was already read or revoked, so a revoke

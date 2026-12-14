@@ -9,6 +9,7 @@ from password_management_context.adapters.secondary.sql.model.one_time_link impo
 )
 from password_management_context.application.gateways import OneTimeLinkRepository
 from password_management_context.domain.entities import OneTimeLink
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.adapters.secondary.sql import SQLBaseRepository
 from shared_kernel.utils import as_utc, to_naive_utc
 
@@ -28,6 +29,7 @@ def _to_entity(row: OneTimeLinkTable) -> OneTimeLink:
         expires_at=as_utc(row.expires_at),  # type: ignore[arg-type]
         read_at=as_utc(row.read_at),
         revoked_at=as_utc(row.revoked_at),
+        revocation_reason=OneTimeLinkRevocationReason(row.revocation_reason) if row.revocation_reason else None,
     )
 
 
@@ -47,6 +49,7 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
             expires_at=to_naive_utc(link.expires_at),
             read_at=to_naive_utc(link.read_at),
             revoked_at=to_naive_utc(link.revoked_at),
+            revocation_reason=link.revocation_reason,
         )
         self._session.add(row)
         self.commit()
@@ -163,14 +166,16 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
             statement = statement.where(*self._redeemable_only(now))
         return self._session.exec(statement).one()  # type: ignore[call-overload]
 
-    def revoke_active_for_password(self, password_id: UUID, now: datetime) -> int:
+    def revoke_active_for_password(
+        self, password_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None
+    ) -> int:
         statement = (
             update(OneTimeLinkTable)
             .where(
                 OneTimeLinkTable.password_id == password_id,  # type: ignore[arg-type]
                 *self._redeemable_only(now),
             )
-            .values(revoked_at=to_naive_utc(now))
+            .values(revoked_at=to_naive_utc(now), revocation_reason=reason)
         )
         result = self._session.exec(statement)  # type: ignore[call-overload]
         self.commit()
@@ -209,7 +214,7 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
         self.commit()
         return result.rowcount == 1
 
-    def revoke(self, link_id: UUID, now: datetime) -> bool:
+    def revoke(self, link_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None) -> bool:
         # Same guard as consume: a revoke must never land on a link that was
         # already read, or it would erase the read timestamp from the audit trail.
         statement = (
@@ -219,7 +224,7 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
                 OneTimeLinkTable.read_at.is_(None),  # type: ignore[union-attr]
                 OneTimeLinkTable.revoked_at.is_(None),  # type: ignore[union-attr]
             )
-            .values(revoked_at=to_naive_utc(now))
+            .values(revoked_at=to_naive_utc(now), revocation_reason=reason)
         )
         result = self._session.exec(statement)  # type: ignore[call-overload]
         self.commit()
