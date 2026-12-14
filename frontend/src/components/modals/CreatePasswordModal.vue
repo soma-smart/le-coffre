@@ -66,16 +66,25 @@ const warnAboutActiveLinks = computed(
   () => isEditMode.value && !!form.password && activeLinkCount.value > 0,
 )
 
-const loadActiveLinkCount = async () => {
-  activeLinkCount.value = 0
-  keepOneTimeLinks.value = false
-  if (!props.editPassword) return
-  try {
-    activeLinkCount.value = (await oneTimeLinks.list.execute(props.editPassword.id, false)).active
-  } catch {
-    // Only owners may list links, and only owners may save: nothing to warn about.
-  }
-}
+// Reset and loaded on open, never on later refreshes: a reload after the
+// editor ticked the box would silently untick it.
+watch(
+  [visible, () => props.editPassword?.id],
+  async ([isVisible, passwordId]) => {
+    activeLinkCount.value = 0
+    keepOneTimeLinks.value = false
+    if (!isVisible || !passwordId) return
+    try {
+      const page = await oneTimeLinks.list.execute(passwordId, false)
+      // Dropped if the modal moved on to another password, or closed, meanwhile.
+      if (visible.value && props.editPassword?.id === passwordId)
+        activeLinkCount.value = page.active
+    } catch {
+      // Only owners may list links, and only owners may save: nothing to warn about.
+    }
+  },
+  { immediate: true },
+)
 
 const selectedGroup = computed(() =>
   groupsForPasswordCreation.value.find((g) => g.id === selectedGroupId.value),
@@ -138,7 +147,6 @@ const displayedPassword = computed(() => {
 onMounted(async () => {
   await groupsStore.fetchAllGroups()
   selectedGroupId.value = resolveDefaultGroupId()
-  if (visible.value) await loadActiveLinkCount()
 })
 
 // Refresh groups when modal becomes visible
@@ -152,7 +160,6 @@ watch(visible, async (isVisible) => {
     } else if (!selectedGroupId.value) {
       selectedGroupId.value = resolveDefaultGroupId()
     }
-    await loadActiveLinkCount()
   }
 })
 
@@ -164,7 +171,6 @@ watch(
     if (!newValue) {
       selectedGroupId.value = resolveDefaultGroupId()
     }
-    if (visible.value) void loadActiveLinkCount()
   },
 )
 

@@ -161,6 +161,37 @@ describe('CreatePasswordModal', () => {
       expect(update.mock.calls[0][0].keepOneTimeLinks).toBe(false)
     })
 
+    it('keeps the ticked box while the group refresh is still running', async () => {
+      seedActiveLink()
+      await repo.create({ name: 'Prod DB', password: 'old', groupId: 'group-personal' })
+      const [password] = await repo.list()
+      const groupsStore = useGroupsStore()
+      const wrapper = mount(CreatePasswordModal, {
+        props: { visible: false, editPassword: null, defaultGroupId: null },
+        global: {
+          plugins: [pinia],
+          provide: { [CONTAINER_KEY as symbol]: container },
+          stubs: { Dialog: DialogStub },
+        },
+      })
+      await flushPromises()
+      let finishGroupRefresh = () => {}
+      groupsStore.fetchAllGroups = vi.fn(
+        () => new Promise<void>((resolve) => (finishGroupRefresh = resolve)),
+      )
+      const update = vi.spyOn(repo, 'update')
+
+      await wrapper.setProps({ visible: true, editPassword: password })
+      await flushPromises()
+      await wrapper.find('input#password-value').setValue('new-secret')
+      await wrapper.find('input#keep-one-time-links').setValue(true)
+      finishGroupRefresh()
+      await flushPromises()
+      await submit(wrapper)
+
+      expect(update.mock.calls[0][0].keepOneTimeLinks).toBe(true)
+    })
+
     it('keeps the links when the box is ticked', async () => {
       seedActiveLink()
       const wrapper = await mountEditing()
