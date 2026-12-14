@@ -659,7 +659,9 @@ export const getUserMeUsersMeGet = <ThrowOnError extends boolean = false>(option
  * Returns status code 204 (No Content) on successful password update.
  *
  * Raises:
- * - 401: If old password is incorrect
+ * - 400: If old password is incorrect. Not 401: the session is valid, and a 401 would
+ * make the client refresh it and send the same guess again
+ * - 429: Too many attempts at the current password; Retry-After gives the wait in seconds
  * - 404: If user not found
  */
 export const updateUserPasswordUsersMePasswordPut = <ThrowOnError extends boolean = false>(options: Options<UpdateUserPasswordUsersMePasswordPutData, ThrowOnError>): RequestResult<UpdateUserPasswordUsersMePasswordPutResponses, UpdateUserPasswordUsersMePasswordPutErrors, ThrowOnError> => (options.client ?? client).put<UpdateUserPasswordUsersMePasswordPutResponses, UpdateUserPasswordUsersMePasswordPutErrors, ThrowOnError>({

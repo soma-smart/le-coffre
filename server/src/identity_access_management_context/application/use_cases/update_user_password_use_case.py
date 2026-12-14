@@ -4,6 +4,7 @@ from identity_access_management_context.application.commands import (
 from identity_access_management_context.application.gateways import (
     AdminEventRepository,
     AuthSessionRepository,
+    LoginLockoutGateway,
     PasswordCredentialRecordRepository,
     PasswordHashingGateway,
     TokenCredentialRecordRepository,
@@ -17,7 +18,9 @@ from identity_access_management_context.application.services import (
     REVOCATION_REASON_PASSWORD_CHANGED,
     ExtensionRevocationRecordingService,
 )
+from identity_access_management_context.domain.events import LoginAttemptsSlowedEvent
 from identity_access_management_context.domain.exceptions import (
+    AccountLockedException,
     InvalidCredentialsException,
     UserNotFoundException,
 )
@@ -38,6 +41,7 @@ class UpdateUserPasswordUseCase(TracedUseCase):
         token_credential_record_repository: TokenCredentialRecordRepository,
         event_publisher: DomainEventPublisher,
         admin_event_repository: AdminEventRepository,
+        login_lockout_gateway: LoginLockoutGateway,
     ):
         self.password_credential_record_repository = password_credential_record_repository
         self.password_hashing_gateway = password_hashing_gateway
@@ -48,11 +52,18 @@ class UpdateUserPasswordUseCase(TracedUseCase):
         self._token_credential_record_repository = token_credential_record_repository
         self._event_publisher = event_publisher
         self._admin_event_repository = admin_event_repository
+        self._login_lockout_gateway = login_lockout_gateway
 
     def execute(self, command: UpdateUserPasswordCommand) -> UpdateUserPasswordResponse:
         credential_records = self.password_credential_record_repository.list_by_principal_id(command.user_id)
         if not credential_records:
             raise UserNotFoundException(command.user_id)
+
+        # Checking the current password is a password guess like a login, so it
+        # draws on the same counters. One attempt here tries every password the
+        # user holds, hence one count per login email.
+        emails = sorted({record.email for record in credential_records})
+        self._register_attempts(emails, command.client_ip)
 
         # A user may hold several passwords: the old one names which to change.
         credential_record = next(
@@ -65,6 +76,8 @@ class UpdateUserPasswordUseCase(TracedUseCase):
         )
         if credential_record is None:
             raise InvalidCredentialsException("Invalid old password")
+        for email in emails:
+            self._login_lockout_gateway.record_successful_login(email, command.client_ip)
 
         # Checked after the old password so a wrong current password still answers 401
         # rather than leaking policy feedback first.
@@ -127,3 +140,14 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             access_token=access_token.value,
             refresh_token=refresh_token.value,
         )
+
+    def _register_attempts(self, emails: list[str], client_ip: str) -> None:
+        now = self.time_provider.get_current_time()
+        retry_after = 0
+        for email in emails:
+            decision = self._login_lockout_gateway.register_attempt(email, client_ip, now)
+            if decision.tripped_slowdown:
+                self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
+            retry_after = max(retry_after, decision.retry_after_seconds or 0)
+        if retry_after:
+            raise AccountLockedException(retry_after_seconds=retry_after)
