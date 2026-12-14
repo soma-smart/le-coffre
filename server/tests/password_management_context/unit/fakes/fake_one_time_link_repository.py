@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
@@ -118,6 +119,24 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
             revoked += 1
         return revoked
 
+    def revoke_active_for_creator_on_passwords(
+        self,
+        created_by_principal_id: UUID,
+        password_ids: Collection[UUID],
+        now: datetime,
+        reason: OneTimeLinkRevocationReason | None = None,
+    ) -> int:
+        revoked = 0
+        for link in self.storage.values():
+            if (
+                link.created_by_principal_id == created_by_principal_id
+                and link.password_id in password_ids
+                and self._redeemable(link, now)
+            ):
+                link.mark_revoked(now, reason)
+                revoked += 1
+        return revoked
+
     def consume(self, link_id: UUID, now: datetime) -> bool:
         # Mirrors the SQL adapter's conditional UPDATE: only the first caller on
         # an unread, unrevoked link gets True.
@@ -127,11 +146,11 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
         link.mark_read(now)
         return True
 
-    def revoke(self, link_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None) -> bool:
+    def revoke(self, link_id: UUID, now: datetime) -> bool:
         link = self.storage.get(link_id)
         if link is None or link.is_consumed() or link.is_revoked():
             return False
-        link.mark_revoked(now, reason)
+        link.mark_revoked(now)
         return True
 
     def delete_for_password(self, password_id: UUID) -> None:

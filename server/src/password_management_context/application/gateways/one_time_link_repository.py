@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -98,6 +99,20 @@ class OneTimeLinkRepository(Protocol):
         """
         ...
 
+    def revoke_active_for_creator_on_passwords(
+        self,
+        created_by_principal_id: UUID,
+        password_ids: Collection[UUID],
+        now: datetime,
+        reason: OneTimeLinkRevocationReason | None = None,
+    ) -> int:
+        """Revoke a user's still-redeemable links on the given passwords, returning the count.
+
+        A single write however many links match: it runs inline when someone
+        leaves a group.
+        """
+        ...
+
     def count_active_all(self, now: datetime) -> int:
         """How many links are still redeemable, across every password"""
         ...
@@ -112,7 +127,7 @@ class OneTimeLinkRepository(Protocol):
         """
         ...
 
-    def revoke(self, link_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None) -> bool:
+    def revoke(self, link_id: UUID, now: datetime) -> bool:
         """Atomically mark the link as revoked.
 
         Returns False when the link was already read or revoked, so a revoke

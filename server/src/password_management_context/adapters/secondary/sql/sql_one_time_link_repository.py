@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
@@ -197,6 +198,28 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
         self.commit()
         return result.rowcount
 
+    def revoke_active_for_creator_on_passwords(
+        self,
+        created_by_principal_id: UUID,
+        password_ids: Collection[UUID],
+        now: datetime,
+        reason: OneTimeLinkRevocationReason | None = None,
+    ) -> int:
+        if not password_ids:
+            return 0
+        statement = (
+            update(OneTimeLinkTable)
+            .where(
+                OneTimeLinkTable.created_by_principal_id == created_by_principal_id,  # type: ignore[arg-type]
+                OneTimeLinkTable.password_id.in_(list(password_ids)),  # type: ignore[attr-defined]
+                *self._redeemable_only(now),
+            )
+            .values(revoked_at=to_naive_utc(now), revocation_reason=reason)
+        )
+        result = self._session.exec(statement)  # type: ignore[call-overload]
+        self.commit()
+        return result.rowcount
+
     def consume(self, link_id: UUID, now: datetime) -> bool:
         # One conditional UPDATE, not a read-then-write. The WHERE clause is the
         # concurrency guard: whichever transaction gets rowcount 1 is the single
@@ -214,7 +237,7 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
         self.commit()
         return result.rowcount == 1
 
-    def revoke(self, link_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None) -> bool:
+    def revoke(self, link_id: UUID, now: datetime) -> bool:
         # Same guard as consume: a revoke must never land on a link that was
         # already read, or it would erase the read timestamp from the audit trail.
         statement = (
@@ -224,7 +247,7 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
                 OneTimeLinkTable.read_at.is_(None),  # type: ignore[union-attr]
                 OneTimeLinkTable.revoked_at.is_(None),  # type: ignore[union-attr]
             )
-            .values(revoked_at=to_naive_utc(now), revocation_reason=reason)
+            .values(revoked_at=to_naive_utc(now))
         )
         result = self._session.exec(statement)  # type: ignore[call-overload]
         self.commit()

@@ -39,11 +39,9 @@ class RevokeUnreadableOneTimeLinksForCreatorUseCase(TracedUseCase):
         readable = self.password_read_access_service.readable_among(
             command.creator_id, (link.password_id for link in links), now
         )
-        revoked = sum(
-            1
-            for link in links
-            if link.password_id not in readable
-            and self.one_time_link_repository.revoke(link.id, now, OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS)
+        unreadable = {link.password_id for link in links} - readable
+        revoked = self.one_time_link_repository.revoke_active_for_creator_on_passwords(
+            command.creator_id, unreadable, now, OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS
         )
 
         if revoked:
