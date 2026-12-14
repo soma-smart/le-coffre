@@ -1,3 +1,6 @@
+import logging
+from uuid import UUID
+
 from identity_access_management_context.application.commands import (
     RemoveUserFromGroupCommand,
 )
@@ -19,6 +22,8 @@ from identity_access_management_context.domain.exceptions import (
 )
 from shared_kernel.application.gateways import DomainEventPublisher
 from shared_kernel.application.tracing import TracedUseCase
+
+logger = logging.getLogger(__name__)
 
 
 class RemoveUserFromGroupUseCase(TracedUseCase):
@@ -71,10 +76,6 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         self._record_removal(command)
 
     def _record_removal(self, command: RemoveUserFromGroupCommand) -> None:
-        # A link the leaver issued reads on their behalf: cut those on passwords
-        # this group was their only way to read.
-        self._one_time_link_revocation_gateway.revoke_unreadable_for_user(command.user_id)
-
         event = UserRemovedFromGroupEvent(
             group_id=command.group_id,
             user_id=command.user_id,
@@ -88,3 +89,13 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
             actor_principal_id=command.requester_id,
             event_data={"group_id": str(command.group_id), "user_id": str(command.user_id)},
         )
+        self._revoke_links_the_leaver_can_no_longer_read(command.user_id)
+
+    def _revoke_links_the_leaver_can_no_longer_read(self, user_id: UUID) -> None:
+        # Opening such a link is already refused; revoking only updates the
+        # listings and frees cap slots. The removal is committed by now, so a
+        # failure here must neither turn it into an error nor skip its event.
+        try:
+            self._one_time_link_revocation_gateway.revoke_unreadable_for_user(user_id)
+        except Exception:
+            logger.exception("Could not revoke one-time links after a group departure", extra={"user_id": str(user_id)})
