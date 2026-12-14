@@ -25,7 +25,12 @@ import type {
   UserRepository,
 } from '@/application/ports/UserRepository'
 import type { SearchUser, User, UserPasswordEvent } from '@/domain/user/User'
-import { IncorrectOldPasswordError, UserDomainError, UserNotFoundError } from '@/domain/user/errors'
+import {
+  IncorrectOldPasswordError,
+  TooManyPasswordAttemptsError,
+  UserDomainError,
+  UserNotFoundError,
+} from '@/domain/user/errors'
 
 /**
  * Backend adapter for UserRepository. The only file outside the other
@@ -90,6 +95,10 @@ export class BackendUserRepository implements UserRepository {
     const response = await updateUserPasswordUsersMePasswordPut({
       body: { old_password: input.oldPassword, new_password: input.newPassword },
     })
+    if (response.error && response.response?.status === 429) {
+      const retryAfter = parseInt(response.response.headers.get('Retry-After') ?? '', 10)
+      throw new TooManyPasswordAttemptsError(Number.isNaN(retryAfter) ? 0 : retryAfter)
+    }
     if (response.error) {
       // The backend returns 400 with a specific detail when the supplied
       // current password does not match. Map that to a typed domain error so
