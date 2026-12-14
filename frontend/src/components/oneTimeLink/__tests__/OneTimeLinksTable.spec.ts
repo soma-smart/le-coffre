@@ -55,6 +55,14 @@ function mountTable(
 }
 
 describe('OneTimeLinksTable', () => {
+  it('says a link was revoked because its password changed', () => {
+    const wrapper = mountTable([
+      makeLink({ revokedAt: new Date().toISOString(), revocationReason: 'secret_changed' }),
+    ])
+
+    expect(wrapper.text()).toContain(t('common.oneTimeLinkStatus.revokedSecretChanged'))
+  })
+
   it('renders a live link with its status and password', () => {
     const wrapper = mountTable([makeLink()])
 

@@ -1087,7 +1087,21 @@ export type OneTimeLinkAuditItem = {
      * Revoked At
      */
     revoked_at: string | null;
+    /**
+     * Set when the link was revoked automatically, not by someone.
+     */
+    revocation_reason?: OneTimeLinkRevocationReason | null;
 };
+
+/**
+ * OneTimeLinkRevocationReason
+ *
+ * Why the system revoked a link on its own.
+ *
+ * A revocation someone asked for carries no reason: they know why. These are
+ * the ones that would otherwise surprise the link's creator.
+ */
+export type OneTimeLinkRevocationReason = 'secret_changed' | 'creator_lost_access';
 
 /**
  * OneTimeLinkSummary
@@ -1121,6 +1135,10 @@ export type OneTimeLinkSummary = {
      * Revoked At
      */
     revoked_at: string | null;
+    /**
+     * Set when the link was revoked automatically, not by someone.
+     */
+    revocation_reason?: OneTimeLinkRevocationReason | null;
 };
 
 /**
@@ -1613,6 +1631,10 @@ export type UpdatePasswordRequest = {
      * Url
      */
     url?: string | null;
+    /**
+     * Keep One Time Links
+     */
+    keep_one_time_links?: boolean;
 };
 
 /**

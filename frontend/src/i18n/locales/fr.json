@@ -44,7 +44,9 @@
       "active": "actif",
       "read": "lu",
       "revoked": "révoqué",
-      "expired": "expiré"
+      "expired": "expiré",
+      "revokedSecretChanged": "révoqué : mot de passe modifié",
+      "revokedCreatorLostAccess": "révoqué : accès perdu"
     },
     "serviceAccountStatus": {
       "active": "actif",
@@ -577,7 +579,9 @@
       "updatedDetail": "Mot de passe mis à jour avec succès",
       "createdDetail": "Mot de passe créé avec succès",
       "updateFailedFallback": "Échec de la mise à jour du mot de passe",
-      "createFailedFallback": "Échec de la création du mot de passe"
+      "createFailedFallback": "Échec de la création du mot de passe",
+      "activeLinksWarning": "{count} lien à usage unique actif donne accès à ce mot de passe. Il sera révoqué. | {count} liens à usage unique actifs donnent accès à ce mot de passe. Ils seront révoqués.",
+      "keepOneTimeLinks": "Garder les liens actifs (ils donneront le nouveau mot de passe)"
     },
     "groupDetailsModal": {
       "defaultTitle": "Détails du groupe",

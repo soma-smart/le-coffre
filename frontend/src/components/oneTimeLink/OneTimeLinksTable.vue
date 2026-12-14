@@ -5,6 +5,7 @@ import ConfirmationModal from '@/components/modals/ConfirmationModal.vue'
 import {
   isActive,
   severityForStatus,
+  statusLabelOf,
   statusOf,
   type AuditedOneTimeLink,
 } from '@/domain/oneTimeLink/OneTimeLink'
@@ -92,7 +93,7 @@ function confirmRevoke() {
     >
       <template #body="slotProps">
         <Tag
-          :value="t(`common.oneTimeLinkStatus.${statusOf(slotProps.data)}`)"
+          :value="t(`common.oneTimeLinkStatus.${statusLabelOf(slotProps.data)}`)"
           :severity="severityForStatus(statusOf(slotProps.data))"
         />
       </template>

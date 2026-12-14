@@ -5,6 +5,7 @@ import type { Pinia } from 'pinia'
 import CreatePasswordModal from '@/components/modals/CreatePasswordModal.vue'
 import type { Container } from '@/container'
 import { CONTAINER_KEY } from '@/plugins/container'
+import { InMemoryOneTimeLinkRepository } from '@/infrastructure/in_memory/InMemoryOneTimeLinkRepository'
 import { InMemoryPasswordRepository } from '@/infrastructure/in_memory/InMemoryPasswordRepository'
 import { useGroupsStore } from '@/stores/groups'
 import { createTestContext } from '@/test/componentTestHelpers'
@@ -32,12 +33,17 @@ const personalGroup = {
 
 describe('CreatePasswordModal', () => {
   let repo: InMemoryPasswordRepository
+  let linkRepo: InMemoryOneTimeLinkRepository
   let pinia: Pinia
   let container: Container
 
   beforeEach(() => {
     repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-new')
-    ;({ pinia, container } = createTestContext({ passwordRepository: repo }))
+    linkRepo = new InMemoryOneTimeLinkRepository()
+    ;({ pinia, container } = createTestContext({
+      passwordRepository: repo,
+      oneTimeLinkRepository: linkRepo,
+    }))
 
     // Seed BOTH `groups` and `userPersonalGroup` — the modal's
     // `groupsForPasswordCreation` computed reads the filtered refs, not
@@ -80,5 +86,91 @@ describe('CreatePasswordModal', () => {
     const stored = await repo.list()
     expect(stored).toHaveLength(1)
     expect(stored[0]).toMatchObject({ id: 'pwd-new', name: 'Gmail', groupId: 'group-personal' })
+  })
+
+  describe('editing a password with live one-time links', () => {
+    const HOUR = 3_600_000
+
+    async function mountEditing() {
+      await repo.create({ name: 'Prod DB', password: 'old', groupId: 'group-personal' })
+      const [password] = await repo.list()
+      const wrapper = mount(CreatePasswordModal, {
+        props: { visible: true, editPassword: password, defaultGroupId: null },
+        global: {
+          plugins: [pinia],
+          provide: { [CONTAINER_KEY as symbol]: container },
+          stubs: { Dialog: DialogStub },
+        },
+      })
+      await flushPromises()
+      return wrapper
+    }
+
+    function seedActiveLink() {
+      linkRepo.seed({
+        id: 'link-1',
+        passwordId: 'pwd-new',
+        createdByPrincipalId: 'user-1',
+        createdAt: new Date(Date.now() - HOUR).toISOString(),
+        expiresAt: new Date(Date.now() + HOUR).toISOString(),
+        readAt: null,
+        revokedAt: null,
+      })
+    }
+
+    async function submit(wrapper: Awaited<ReturnType<typeof mountEditing>>) {
+      const updateLabel = t('common.update')
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text().trim() === updateLabel)!
+        .trigger('click')
+      await flushPromises()
+    }
+
+    it('warns only once a new secret is typed', async () => {
+      seedActiveLink()
+      const wrapper = await mountEditing()
+
+      expect(wrapper.find('[data-testid="one-time-links-warning"]').exists()).toBe(false)
+
+      await wrapper.find('input#password-value').setValue('new-secret')
+
+      const warning = wrapper.find('[data-testid="one-time-links-warning"]')
+      expect(warning.exists()).toBe(true)
+      expect(warning.text()).toContain(
+        t('components.createPasswordModal.activeLinksWarning', { count: 1 }, 1),
+      )
+    })
+
+    it('stays quiet when the password has no live link', async () => {
+      const wrapper = await mountEditing()
+
+      await wrapper.find('input#password-value').setValue('new-secret')
+
+      expect(wrapper.find('[data-testid="one-time-links-warning"]').exists()).toBe(false)
+    })
+
+    it('revokes the links by default', async () => {
+      seedActiveLink()
+      const wrapper = await mountEditing()
+      const update = vi.spyOn(repo, 'update')
+
+      await wrapper.find('input#password-value').setValue('new-secret')
+      await submit(wrapper)
+
+      expect(update.mock.calls[0][0].keepOneTimeLinks).toBe(false)
+    })
+
+    it('keeps the links when the box is ticked', async () => {
+      seedActiveLink()
+      const wrapper = await mountEditing()
+      const update = vi.spyOn(repo, 'update')
+
+      await wrapper.find('input#password-value').setValue('new-secret')
+      await wrapper.find('input#keep-one-time-links').setValue(true)
+      await submit(wrapper)
+
+      expect(update.mock.calls[0][0].keepOneTimeLinks).toBe(true)
+    })
   })
 })

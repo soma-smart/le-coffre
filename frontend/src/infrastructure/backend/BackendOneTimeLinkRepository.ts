@@ -135,6 +135,7 @@ function toAuditedOneTimeLink(dto: OneTimeLinkAuditItem): AuditedOneTimeLink {
     expiresAt: dto.expires_at,
     readAt: dto.read_at ?? null,
     revokedAt: dto.revoked_at ?? null,
+    revocationReason: dto.revocation_reason ?? null,
   }
 }
 
@@ -154,6 +155,7 @@ function toOneTimeLink(dto: OneTimeLinkSummary): OneTimeLink {
     expiresAt: dto.expires_at,
     readAt: dto.read_at ?? null,
     revokedAt: dto.revoked_at ?? null,
+    revocationReason: dto.revocation_reason ?? null,
   }
 }
 

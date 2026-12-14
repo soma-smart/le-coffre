@@ -44,7 +44,9 @@
       "active": "active",
       "read": "read",
       "revoked": "revoked",
-      "expired": "expired"
+      "expired": "expired",
+      "revokedSecretChanged": "revoked: password changed",
+      "revokedCreatorLostAccess": "revoked: access lost"
     },
     "serviceAccountStatus": {
       "active": "active",
@@ -577,7 +579,9 @@
       "updatedDetail": "Password updated successfully",
       "createdDetail": "Password created successfully",
       "updateFailedFallback": "Failed to update password",
-      "createFailedFallback": "Failed to create password"
+      "createFailedFallback": "Failed to create password",
+      "activeLinksWarning": "{count} active one-time link points to this password. It will be revoked. | {count} active one-time links point to this password. They will be revoked.",
+      "keepOneTimeLinks": "Keep active links (they will reveal the new password)"
     },
     "groupDetailsModal": {
       "defaultTitle": "Group Details",
