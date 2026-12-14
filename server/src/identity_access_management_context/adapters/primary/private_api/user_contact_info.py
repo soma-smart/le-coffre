@@ -4,7 +4,10 @@ from uuid import UUID
 
 from sqlmodel import Session
 
-from identity_access_management_context.adapters.secondary.sql import SqlUserRepository
+from identity_access_management_context.adapters.secondary.sql import (
+    SqlPasswordCredentialRecordRepository,
+    SqlUserRepository,
+)
 from identity_access_management_context.application.commands import GetUserCommand
 from identity_access_management_context.application.use_cases import GetUserUseCase
 from identity_access_management_context.domain.exceptions import UserNotFoundError
@@ -32,6 +35,20 @@ class UserContactInfoApi:
         with self._session_maker() as session:
             try:
                 user = GetUserUseCase(SqlUserRepository(session)).execute(GetUserCommand(user_id=user_id))
+            except UserNotFoundError:
+                return None
+            return UserContactInfo(user_id=user.id, email=user.email, display_name=user.name)
+
+    def get_password_login_contact(self, email: str) -> UserContactInfo | None:
+        """The user who signs in with a password under this email, or None when no password login uses it."""
+        with self._session_maker() as session:
+            credential_record = SqlPasswordCredentialRecordRepository(session).get_by_email(email)
+            if credential_record is None:
+                return None
+            try:
+                user = GetUserUseCase(SqlUserRepository(session)).execute(
+                    GetUserCommand(user_id=credential_record.principal_id)
+                )
             except UserNotFoundError:
                 return None
             return UserContactInfo(user_id=user.id, email=user.email, display_name=user.name)

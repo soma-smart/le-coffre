@@ -27,6 +27,7 @@ from config import (
     get_jwt_algorithm,
     get_jwt_refresh_token_expiration_seconds,
     get_jwt_secret_key,
+    get_login_email_slowdown_threshold,
     get_login_lockout_seconds,
     get_login_max_failed_attempts,
     get_rate_limit_auth_max_requests,
@@ -72,6 +73,7 @@ from identity_access_management_context.adapters.secondary import (
 )
 from identity_access_management_context.domain.events import (
     ExtensionPairedEvent,
+    LoginAttemptsSlowedEvent,
     OwnerAddedToGroupEvent,
     UserDeletedEvent,
 )
@@ -79,6 +81,7 @@ from monitoring import setup_logging, setup_monitoring
 from notification_context.adapters.primary.events import (
     ExtensionPairedEventSubscriber,
     GroupOwnerPromotedEventSubscriber,
+    LoginAttemptsSlowedEventSubscriber,
     UserDeletedEventSubscriber,
     VaultStateChangedEventSubscriber,
 )
@@ -91,6 +94,7 @@ from notification_context.adapters.secondary import (
 from notification_context.application.use_cases import (
     NotifyExtensionPairedUseCase,
     NotifyGroupOwnerPromotedUseCase,
+    NotifyLoginAttemptsSlowedUseCase,
 )
 from password_management_context.adapters.primary.fastapi.routes import (
     get_password_management_router,
@@ -310,6 +314,14 @@ async def lifespan(app: FastAPI):
     extension_paired_subscriber = ExtensionPairedEventSubscriber(notify_extension_paired_use_case)
     domain_event_publisher.subscribe(ExtensionPairedEvent, extension_paired_subscriber.handle)
 
+    # Notification: failed sign-ins on one email, spread over addresses, are now
+    # slowed down (subscribes to LoginAttemptsSlowedEvent, once per episode).
+    notify_login_attempts_slowed_use_case = NotifyLoginAttemptsSlowedUseCase(
+        user_contact_gateway, email_gateway, app_base_url=base_url
+    )
+    login_attempts_slowed_subscriber = LoginAttemptsSlowedEventSubscriber(notify_login_attempts_slowed_use_case)
+    domain_event_publisher.subscribe(LoginAttemptsSlowedEvent, login_attempts_slowed_subscriber.handle)
+
     # Notification: drop a deleted user's notification preferences (subscribes to UserDeletedEvent)
     user_deleted_subscriber = UserDeletedEventSubscriber(session_maker=SessionLocal)
     domain_event_publisher.subscribe(UserDeletedEvent, user_deleted_subscriber.handle)
@@ -343,10 +355,11 @@ async def lifespan(app: FastAPI):
     app.state.rate_limit_trusted_proxies = TrustedProxies.parse(get_rate_limit_trusted_proxies())
     app.state.rate_limit_trusted_proxy_hops = get_rate_limit_trusted_proxy_hops()
 
-    # Login lockout (per-email, in-memory)
+    # Login throttling (lock per email and address, slowdown per email; in-memory)
     login_lockout_gateway = InMemoryLoginLockoutGateway(
         max_failures=get_login_max_failed_attempts(),
         lockout_seconds=get_login_lockout_seconds(),
+        email_slowdown_threshold=get_login_email_slowdown_threshold(),
     )
     app.state.login_lockout_gateway = login_lockout_gateway
 
