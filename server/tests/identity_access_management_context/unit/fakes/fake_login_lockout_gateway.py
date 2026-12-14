@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from identity_access_management_context.application.gateways import (
-    LockoutStatus,
+    LoginAttemptDecision,
     LoginLockoutGateway,
 )
 
@@ -11,58 +11,49 @@ def _normalize_email(email: str) -> str:
 
 
 class FakeLoginLockoutGateway(LoginLockoutGateway):
-    """In-memory fake for unit-testing use cases that depend on login lockout.
+    """In-memory fake for unit-testing use cases that depend on login throttling.
 
-    Tests precondition a lockout with :meth:`force_lock` rather than driving the
-    gateway through repeated failures; call logs let tests assert which branch
-    of the use case fired.  ``now`` is accepted to match the Protocol but the
-    fake doesn't use it — tests precondition state via the helpers instead.
+    Tests precondition a refusal with :meth:`force_lock` or :meth:`force_slowdown`
+    rather than driving the gateway through repeated failures; call logs let
+    tests assert which branch of the use case fired. The counting rules
+    themselves are covered against the real adapter.
     """
 
     def __init__(self) -> None:
-        self.failed_login_calls: list[str] = []
-        self.successful_login_calls: list[str] = []
-        self._locks: dict[str, int] = {}
-        self._record_failed_raises: Exception | None = None
+        self.attempts: list[tuple[str, str]] = []
+        self.successful_login_calls: list[tuple[str, str]] = []
+        self._refusals: dict[str, LoginAttemptDecision] = {}
+        self._trip_next = False
         self._record_successful_raises: Exception | None = None
 
-    def is_locked(self, email: str, now: datetime) -> LockoutStatus | None:
-        retry_after = self._locks.get(_normalize_email(email))
-        if retry_after is None or retry_after <= 0:
-            return None
-        return LockoutStatus(retry_after_seconds=retry_after)
+    def register_attempt(self, email: str, client_ip: str, now: datetime) -> LoginAttemptDecision:
+        refusal = self._refusals.get(_normalize_email(email))
+        if refusal is not None:
+            return refusal
+        self.attempts.append((_normalize_email(email), client_ip))
+        if self._trip_next:
+            self._trip_next = False
+            return LoginAttemptDecision(tripped_slowdown=True)
+        return LoginAttemptDecision()
 
-    def record_failed_login(self, email: str, now: datetime) -> None:
-        if self._record_failed_raises is not None:
-            raise self._record_failed_raises
-        self.failed_login_calls.append(_normalize_email(email))
-
-    def record_successful_login(self, email: str) -> None:
+    def record_successful_login(self, email: str, client_ip: str) -> None:
         if self._record_successful_raises is not None:
             raise self._record_successful_raises
-        key = _normalize_email(email)
-        self.successful_login_calls.append(key)
-        self._locks.pop(key, None)
+        self.successful_login_calls.append((_normalize_email(email), client_ip))
 
     # ── Test-only helpers ──────────────────────────────────────────
 
     def force_lock(self, email: str, retry_after: int) -> None:
-        """Precondition a lockout; pass ``retry_after=0`` to seed an expired entry."""
-        self._locks[_normalize_email(email)] = retry_after
+        self._refusals[_normalize_email(email)] = LoginAttemptDecision(retry_after_seconds=retry_after)
 
-    def release(self, email: str) -> None:
-        self._locks.pop(_normalize_email(email), None)
+    def force_slowdown(self, email: str, retry_after: int) -> None:
+        self._refusals[_normalize_email(email)] = LoginAttemptDecision(
+            retry_after_seconds=retry_after, slowed_down=True
+        )
 
-    def make_record_failed_raise(self, exc: Exception) -> None:
-        """Simulate a broken lockout-counter write on failed logins.
-
-        The in-memory impl cannot realistically raise, but future SQL/Redis
-        backends can — tests exercise the use case's resilience to gateway
-        outages here so a network-backed adapter migration cannot silently
-        introduce a fail-open brute-force window.
-        """
-        self._record_failed_raises = exc
+    def trip_slowdown_on_next_attempt(self) -> None:
+        self._trip_next = True
 
     def make_record_successful_raise(self, exc: Exception) -> None:
-        """Simulate a broken lockout-counter reset on successful logins."""
+        """Simulate a broken counter reset on successful logins."""
         self._record_successful_raises = exc

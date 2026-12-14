@@ -300,6 +300,15 @@ def get_login_lockout_seconds() -> int:
     return int(os.environ.get("LOGIN_LOCKOUT_SECONDS", "300"))
 
 
+def get_login_email_slowdown_threshold() -> int:
+    """Failed attempts on one email, across all addresses, before its attempts are slowed down.
+
+    Past it, each further attempt waits twice as long as the previous one, from
+    1 s up to LOGIN_LOCKOUT_SECONDS. 0 disables the slowdown. Default 20.
+    """
+    return int(os.environ.get("LOGIN_EMAIL_SLOWDOWN_THRESHOLD", "20"))
+
+
 # ── Email (SMTP) ────────────────────────────────────────────────
 
 

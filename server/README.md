@@ -42,8 +42,9 @@ uv run fastapi dev src/main.py --host 0.0.0.0
 | `RATE_LIMIT_AUTH_MAX_REQUESTS` | No | Per-IP volume floor on `/api/auth/login` only | `100` |
 | `RATE_LIMIT_TRUSTED_PROXIES` | No | Comma-separated TCP peer IPs or CIDR ranges whose `X-Forwarded-For` is trusted | `127.0.0.1,::1` |
 | `RATE_LIMIT_TRUSTED_PROXY_HOPS` | No | Number of trusted proxy hops between client and backend | `1` |
-| `LOGIN_MAX_FAILED_ATTEMPTS` | No | Consecutive failed logins before an account is locked | `5` |
-| `LOGIN_LOCKOUT_SECONDS` | No | Duration in seconds an account stays locked | `300` |
+| `LOGIN_MAX_FAILED_ATTEMPTS` | No | Failed password attempts on one email from one client address before that address is locked out for it | `5` |
+| `LOGIN_LOCKOUT_SECONDS` | No | Duration in seconds of that lock, and the longest wait of the slowdown | `300` |
+| `LOGIN_EMAIL_SLOWDOWN_THRESHOLD` | No | Failed attempts on one email, across all addresses, before attempts are slowed down (wait doubling from 1 s up to `LOGIN_LOCKOUT_SECONDS`, holder emailed once); `0` disables | `20` |
 | `MAX_ACTIVE_SERVICE_ACCOUNTS_PER_GROUP` | No | Service accounts that may be active at once in one group | `10` |
 
 ## Optional: monitoring (OpenTelemetry)

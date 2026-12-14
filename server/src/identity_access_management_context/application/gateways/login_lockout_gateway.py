@@ -4,38 +4,51 @@ from typing import Protocol
 
 
 @dataclass(frozen=True)
-class LockoutStatus:
-    """Active lockout; ``retry_after_seconds`` is the ceiling-rounded remaining
-    window and is always ``>= 1``. Not-locked is signaled as ``None``."""
+class LoginAttemptDecision:
+    """What to do with one attempt at a password.
 
-    retry_after_seconds: int
+    ``retry_after_seconds`` is set when the attempt is refused, and is then
+    always ``>= 1``. ``slowed_down`` tells a refusal of the email-wide
+    slowdown from the lock on one address. ``tripped_slowdown`` marks the one
+    attempt that started a slowdown, so its holder is told once, not on every
+    later attempt.
+    """
+
+    retry_after_seconds: int | None = None
+    slowed_down: bool = False
+    tripped_slowdown: bool = False
 
     def __post_init__(self) -> None:
-        if self.retry_after_seconds < 1:
-            raise ValueError(f"LockoutStatus.retry_after_seconds must be >= 1; got {self.retry_after_seconds}")
+        if self.retry_after_seconds is not None and self.retry_after_seconds < 1:
+            raise ValueError(f"LoginAttemptDecision.retry_after_seconds must be >= 1; got {self.retry_after_seconds}")
+
+    @property
+    def refused(self) -> bool:
+        return self.retry_after_seconds is not None
 
 
 class LoginLockoutGateway(Protocol):
-    """Tracks per-email login failure state and serves lockout decisions.
+    """Throttles password attempts, per email and client address.
 
-    The use case consults :meth:`is_locked` before verifying credentials and
-    drives the counter via :meth:`record_failed_login` / :meth:`record_successful_login`.
-    Method names are chosen for business intent (per ``gateway_implementation.prompt.md``)
-    rather than CRUD: the rest of the system does not manipulate counters directly.
+    Two limits apply. A short lock on one (email, address) pair, so a typo
+    streak or a single guesser is stopped without letting anyone else lock the
+    account. And a slowdown per email across every address, so spreading the
+    guesses over many addresses does not get around the first one; it delays
+    attempts rather than refusing them, so the account holder still gets in.
 
     Time is passed in by the caller (typically via the shared-kernel ``TimeGateway``)
-    so this gateway never reads the clock itself — implementations stay trivially
-    testable without monkeypatching.
+    so this gateway never reads the clock itself.
     """
 
-    def is_locked(self, email: str, now: datetime) -> LockoutStatus | None:
-        """Return a LockoutStatus if the account is currently locked, else None."""
+    def register_attempt(self, email: str, client_ip: str, now: datetime) -> LoginAttemptDecision:
+        """Decide on an attempt and, unless refused, count it as a failure.
+
+        Checking and counting are one atomic step: concurrent attempts cannot
+        all pass the check before the first failure is recorded. A refused
+        attempt is not counted, so retrying early never extends the wait.
+        """
         ...
 
-    def record_failed_login(self, email: str, now: datetime) -> None:
-        """Account for a failed login attempt against this email."""
-        ...
-
-    def record_successful_login(self, email: str) -> None:
-        """Clear failure / lockout state for this email after a confirmed successful login."""
+    def record_successful_login(self, email: str, client_ip: str) -> None:
+        """Clear this address's count for the email and take the attempt back from the email-wide count."""
         ...

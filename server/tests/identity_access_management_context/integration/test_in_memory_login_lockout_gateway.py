@@ -1,3 +1,4 @@
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -5,119 +6,212 @@ import pytest
 from identity_access_management_context.adapters.secondary.in_memory_login_lockout_gateway import (
     InMemoryLoginLockoutGateway,
 )
-from identity_access_management_context.application.gateways import LockoutStatus
+from identity_access_management_context.application.gateways import LoginAttemptDecision
 
 T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+ALICE = "alice@lecoffre.com"
+IP_A = "203.0.113.10"
+IP_B = "203.0.113.20"
 
 
 @pytest.fixture
 def gateway() -> InMemoryLoginLockoutGateway:
-    return InMemoryLoginLockoutGateway(max_failures=3, lockout_seconds=60)
+    return InMemoryLoginLockoutGateway(max_failures=3, lockout_seconds=60, email_slowdown_threshold=6)
 
 
-def test_given_email_with_no_recorded_failures_when_checking_should_return_none(
+def _fail(gateway: InMemoryLoginLockoutGateway, times: int, ip: str = IP_A, at: datetime = T0) -> None:
+    for _ in range(times):
+        assert not gateway.register_attempt(ALICE, ip, at).refused
+
+
+# ── Lock per email and address ─────────────────────────────────────────
+
+
+def test_attempts_below_the_threshold_are_allowed(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 2)
+
+    assert gateway.register_attempt(ALICE, IP_A, T0) == LoginAttemptDecision()
+
+
+def test_the_attempt_after_the_threshold_is_locked_out(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 3)
+
+    decision = gateway.register_attempt(ALICE, IP_A, T0 + timedelta(seconds=45))
+
+    assert decision == LoginAttemptDecision(retry_after_seconds=15)
+
+
+def test_a_lockout_on_one_address_leaves_the_same_email_open_from_another(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 3, ip=IP_A)
+
+    assert not gateway.register_attempt(ALICE, IP_B, T0).refused
+
+
+def test_a_lockout_on_one_email_leaves_another_email_open_from_the_same_address(
     gateway: InMemoryLoginLockoutGateway,
 ):
-    assert gateway.is_locked("unknown@lecoffre.com", T0) is None
+    _fail(gateway, 3)
+
+    assert not gateway.register_attempt("bob@lecoffre.com", IP_A, T0).refused
 
 
-def test_given_failures_below_threshold_when_checking_should_not_lock(gateway: InMemoryLoginLockoutGateway):
-    for _ in range(2):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
+def test_the_email_is_compared_without_case_or_surrounding_spaces(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 3)
 
-    assert gateway.is_locked("alice@lecoffre.com", T0) is None
-
-
-def test_given_failure_count_reaches_threshold_when_checking_should_lock(
-    gateway: InMemoryLoginLockoutGateway,
-):
-    for _ in range(3):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
-
-    assert gateway.is_locked("alice@lecoffre.com", T0) == LockoutStatus(retry_after_seconds=60)
+    assert gateway.register_attempt("  ALICE@LeCoffre.com ", IP_A, T0).refused
 
 
-def test_given_account_locked_when_checking_mid_window_should_return_remaining_seconds(
-    gateway: InMemoryLoginLockoutGateway,
-):
-    for _ in range(3):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
-
-    assert gateway.is_locked("alice@lecoffre.com", T0 + timedelta(seconds=45)) == LockoutStatus(retry_after_seconds=15)
-
-
-def test_given_lockout_duration_elapsed_when_checking_should_return_none(
-    gateway: InMemoryLoginLockoutGateway,
-):
-    for _ in range(3):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
-
-    assert gateway.is_locked("alice@lecoffre.com", T0 + timedelta(seconds=61)) is None
-
-
-def test_given_expired_lockout_when_recording_failure_should_start_fresh_sequence(
-    gateway: InMemoryLoginLockoutGateway,
-):
-    for _ in range(3):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
-
-    gateway.record_failed_login("alice@lecoffre.com", T0 + timedelta(seconds=61))
-
-    assert gateway.is_locked("alice@lecoffre.com", T0 + timedelta(seconds=61)) is None
-
-
-def test_given_active_lockout_when_recording_more_failures_should_not_extend_the_window(
-    gateway: InMemoryLoginLockoutGateway,
-):
-    """The use case gates on is_locked before calling record_failed_login, but
-    the Protocol makes no such guarantee — a misbehaving caller that records
-    failures during an active lockout must NOT extend the window. Otherwise
-    repeated misuse silently turns a 60s lock into an indefinite one."""
-    for _ in range(3):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
-
-    # Baseline: locked until T0+60. At T0+10 there should be 50 seconds left.
-    assert gateway.is_locked("alice@lecoffre.com", T0 + timedelta(seconds=10)) == LockoutStatus(retry_after_seconds=50)
-
-    # Caller-contract violation: record max_failures more failures during the
-    # active lockout. A naive impl would re-arm the lock at T0+10+60=T0+70,
-    # extending the original T0+60 window by 10 seconds.
+def test_refused_attempts_do_not_extend_the_lockout(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 3)
     for offset in (10, 11, 12):
-        gateway.record_failed_login("alice@lecoffre.com", T0 + timedelta(seconds=offset))
+        gateway.register_attempt(ALICE, IP_A, T0 + timedelta(seconds=offset))
 
-    # The lock must still expire at the ORIGINAL T0+60. At T0+12 the remaining
-    # window is 48 seconds, not 58 (which would be the extended-lock result).
-    assert gateway.is_locked("alice@lecoffre.com", T0 + timedelta(seconds=12)) == LockoutStatus(
-        retry_after_seconds=48
-    ), (
-        "Recording failures during an active lockout extended the window — "
-        "repeated calls would silently turn a fixed-duration lock into an open-ended one"
+    assert gateway.register_attempt(ALICE, IP_A, T0 + timedelta(seconds=12)).retry_after_seconds == 48
+    assert not gateway.register_attempt(ALICE, IP_A, T0 + timedelta(seconds=61)).refused
+
+
+def test_an_expired_lockout_starts_a_fresh_count(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 3)
+    later = T0 + timedelta(seconds=61)
+
+    _fail(gateway, 2, at=later)
+
+    assert not gateway.register_attempt(ALICE, IP_A, later).refused
+
+
+def test_a_successful_login_clears_the_count_of_its_address(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 2)
+
+    gateway.record_successful_login(ALICE, IP_A)
+    _fail(gateway, 2)
+
+    assert not gateway.register_attempt(ALICE, IP_A, T0).refused
+
+
+def test_a_count_left_idle_for_an_hour_is_forgotten(gateway: InMemoryLoginLockoutGateway):
+    _fail(gateway, 2)
+
+    _fail(gateway, 2, at=T0 + timedelta(hours=1))
+
+    assert not gateway.register_attempt(ALICE, IP_A, T0 + timedelta(hours=1)).refused
+
+
+def test_concurrent_attempts_never_get_past_the_threshold():
+    """Counting happens on entry, under the lock: parallel requests cannot all
+    pass the check before the first failure is recorded."""
+    gateway = InMemoryLoginLockoutGateway(max_failures=5, lockout_seconds=60, email_slowdown_threshold=0)
+    barrier = threading.Barrier(20)
+    allowed: list[bool] = []
+
+    def attempt() -> None:
+        barrier.wait()
+        allowed.append(not gateway.register_attempt(ALICE, IP_A, T0).refused)
+
+    threads = [threading.Thread(target=attempt) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert allowed.count(True) == 5
+
+
+# ── Slowdown per email, across addresses ───────────────────────────────
+
+
+def _spread_failures(gateway: InMemoryLoginLockoutGateway, count: int, at: datetime = T0) -> list[LoginAttemptDecision]:
+    """One attempt per address, so the per-address lock never kicks in."""
+    return [gateway.register_attempt(ALICE, f"198.51.100.{index}", at) for index in range(count)]
+
+
+def test_failures_spread_over_addresses_slow_the_email_down_past_the_threshold(
+    gateway: InMemoryLoginLockoutGateway,
+):
+    decisions = _spread_failures(gateway, 6)
+
+    assert not any(decision.refused for decision in decisions)
+    slowed = gateway.register_attempt(ALICE, IP_B, T0)
+    assert slowed == LoginAttemptDecision(retry_after_seconds=1, slowed_down=True)
+    assert not gateway.register_attempt(ALICE, IP_B, T0 + timedelta(seconds=1)).refused
+
+
+def test_the_wait_doubles_with_each_further_failure_up_to_the_lockout_duration(
+    gateway: InMemoryLoginLockoutGateway,
+):
+    _spread_failures(gateway, 6)
+    now = T0
+    waits = []
+    for index in range(10):
+        now += timedelta(seconds=waits[-1] if waits else 1)
+        assert not gateway.register_attempt(ALICE, f"192.0.2.{index}", now).refused
+        waits.append(gateway.register_attempt(ALICE, IP_B, now).retry_after_seconds)
+
+    assert waits == [2, 4, 8, 16, 32, 60, 60, 60, 60, 60]
+
+
+def test_the_attempt_that_crosses_the_threshold_is_flagged_once(gateway: InMemoryLoginLockoutGateway):
+    decisions = _spread_failures(gateway, 6)
+    later = T0 + timedelta(seconds=1)
+    next_decision = gateway.register_attempt(ALICE, IP_B, later)
+
+    assert [decision.tripped_slowdown for decision in decisions] == [False] * 5 + [True]
+    assert not next_decision.refused
+    assert not next_decision.tripped_slowdown
+
+
+def test_an_hour_without_attempts_ends_the_slowdown_and_rearms_the_flag(gateway: InMemoryLoginLockoutGateway):
+    _spread_failures(gateway, 6)
+    an_hour_later = T0 + timedelta(hours=1)
+
+    decisions = _spread_failures(gateway, 6, at=an_hour_later)
+
+    assert not any(decision.refused for decision in decisions)
+    assert decisions[-1].tripped_slowdown
+
+
+def test_a_successful_login_does_not_count_towards_the_slowdown(gateway: InMemoryLoginLockoutGateway):
+    for index in range(10):
+        ip = f"198.51.100.{index}"
+        assert not gateway.register_attempt(ALICE, ip, T0).refused
+        gateway.record_successful_login(ALICE, ip)
+
+    assert not gateway.register_attempt(ALICE, IP_A, T0).refused
+
+
+def test_a_threshold_of_zero_disables_the_slowdown():
+    gateway = InMemoryLoginLockoutGateway(max_failures=3, lockout_seconds=60, email_slowdown_threshold=0)
+
+    decisions = _spread_failures(gateway, 50)
+
+    assert not any(decision.refused or decision.tripped_slowdown for decision in decisions)
+
+
+# ── Memory ─────────────────────────────────────────────────────────────
+
+
+def test_idle_entries_are_dropped_once_the_table_grows_past_its_bound():
+    gateway = InMemoryLoginLockoutGateway(
+        max_failures=3, lockout_seconds=60, email_slowdown_threshold=6, max_entries=10
     )
-    # And the lock releases at the original time.
-    assert gateway.is_locked("alice@lecoffre.com", T0 + timedelta(seconds=61)) is None
+    for index in range(10):
+        gateway.register_attempt(f"user{index}@lecoffre.com", IP_A, T0)
+
+    gateway.register_attempt(ALICE, IP_A, T0 + timedelta(hours=2))
+
+    assert gateway.tracked_entry_count() == 2
 
 
-def test_given_successful_login_recorded_when_checking_should_clear_failure_state(
-    gateway: InMemoryLoginLockoutGateway,
-):
-    for _ in range(2):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
+def test_live_entries_survive_the_sweep():
+    gateway = InMemoryLoginLockoutGateway(max_failures=3, lockout_seconds=60, email_slowdown_threshold=6, max_entries=4)
+    _fail(gateway, 3)
 
-    gateway.record_successful_login("alice@lecoffre.com")
+    for index in range(4):
+        gateway.register_attempt(f"user{index}@lecoffre.com", IP_A, T0 + timedelta(seconds=1))
 
-    for _ in range(2):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
-
-    assert gateway.is_locked("alice@lecoffre.com", T0) is None
+    assert gateway.register_attempt(ALICE, IP_A, T0 + timedelta(seconds=2)).refused
 
 
-def test_given_one_email_fails_when_checking_another_should_not_be_affected(
-    gateway: InMemoryLoginLockoutGateway,
-):
-    for _ in range(3):
-        gateway.record_failed_login("alice@lecoffre.com", T0)
-
-    assert gateway.is_locked("bob@lecoffre.com", T0) is None
+# ── Configuration ──────────────────────────────────────────────────────
 
 
 def test_given_max_failures_is_zero_when_instantiating_should_raise_value_error():
@@ -130,10 +224,12 @@ def test_given_lockout_seconds_is_zero_when_instantiating_should_raise_value_err
         InMemoryLoginLockoutGateway(max_failures=3, lockout_seconds=0)
 
 
+def test_given_a_negative_slowdown_threshold_when_instantiating_should_raise_value_error():
+    with pytest.raises(ValueError, match="email_slowdown_threshold"):
+        InMemoryLoginLockoutGateway(max_failures=3, lockout_seconds=60, email_slowdown_threshold=-1)
+
+
 @pytest.mark.parametrize("retry_after", [0, -1, -60])
-def test_given_non_positive_retry_after_when_constructing_lockout_status_should_raise_value_error(retry_after: int):
-    """The LockoutStatus value object owns the positivity invariant for retry_after_seconds.
-    Encoding "not locked" as None (rather than LockoutStatus(0)) lets us reject 0 at the
-    value-object boundary so no caller has to remember the "0 means just-unlocked" folklore."""
+def test_a_refusal_always_carries_a_positive_wait(retry_after: int):
     with pytest.raises(ValueError, match="retry_after_seconds"):
-        LockoutStatus(retry_after_seconds=retry_after)
+        LoginAttemptDecision(retry_after_seconds=retry_after)
