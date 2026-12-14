@@ -29,7 +29,7 @@
     "primevue": "4.5.5",
     "tailwindcss-primeui": "0.6.1",
     "vue": "3.5.47",
-    "vue-i18n": "11.4.25",
+    "vue-i18n": "11.4.29",
     "vue-router": "5.6.1",
     "zod": "4.6.7"
   },
@@ -37,9 +37,9 @@
     "@hey-api/openapi-ts": "0.99.0",
     "@playwright/test": "1.65.2",
     "@primevue/auto-import-resolver": "4.5.5",
-    "@tsconfig/node22": "22.0.7",
+    "@tsconfig/node22": "22.0.8",
     "@types/jsdom": "28.0.1",
-    "@types/node": "25.9.12",
+    "@types/node": "25.9.13",
     "@vitejs/plugin-vue": "6.1.1",
     "@vitest/coverage-v8": "^4.1.12",
     "@vitest/eslint-plugin": "1.6.28",
@@ -59,10 +59,10 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "unplugin-vue-components": "32.1.0",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vite-plugin-vue-devtools": "8.2.1",
     "vitest": "4.1.12",
-    "vue-tsc": "3.4.0"
+    "vue-tsc": "3.4.1"
   },
   "overrides": {
     "brace-expansion": "5.0.12",
