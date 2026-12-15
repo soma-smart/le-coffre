@@ -10,7 +10,7 @@ from sqlmodel import Session
 from identity_access_management_context.adapters.secondary.sql.sql_token_credential_record_repository import (
     SqlTokenCredentialRecordRepository,
 )
-from main import _build_engine, _shutdown_vault_notification_executor
+from main import _build_engine, _shutdown_notification_executor
 
 
 def _block_until_told(started: threading.Event, release: threading.Event) -> None:
@@ -32,7 +32,7 @@ async def test_given_a_stuck_in_flight_job_shutdown_should_return_within_the_bou
     assert started.is_set(), "the in-flight job never started — test setup is broken"
 
     start = time.monotonic()
-    await _shutdown_vault_notification_executor(executor, timeout_seconds=0.2)
+    await _shutdown_notification_executor(executor, timeout_seconds=0.2)
     elapsed = time.monotonic() - start
 
     assert elapsed < 2.0, f"shutdown blocked for {elapsed}s despite a 0.2s bound"
@@ -52,7 +52,7 @@ async def test_given_jobs_still_queued_past_the_bound_should_cancel_them():
     started.wait(timeout=2.0)
     queued = executor.submit(_block_until_told, threading.Event(), threading.Event())
 
-    await _shutdown_vault_notification_executor(executor, timeout_seconds=0.2)
+    await _shutdown_notification_executor(executor, timeout_seconds=0.2)
 
     assert queued.cancelled()
 
@@ -65,7 +65,7 @@ async def test_given_the_executor_drains_in_time_should_not_cancel_anything():
     executor = ThreadPoolExecutor(max_workers=1)
     done = executor.submit(lambda: "ok")
 
-    await _shutdown_vault_notification_executor(executor, timeout_seconds=5.0)
+    await _shutdown_notification_executor(executor, timeout_seconds=5.0)
 
     assert done.result() == "ok"
 

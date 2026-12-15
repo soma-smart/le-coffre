@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ProfilePage from '@/pages/ProfilePage.vue'
@@ -8,11 +8,15 @@ import { InMemoryUserRepository } from '@/infrastructure/in_memory/InMemoryUserR
 import { InMemoryNotificationPreferencesRepository } from '@/infrastructure/in_memory/InMemoryNotificationPreferencesRepository'
 import { PREFERENCE_KEYS } from '@/domain/preferences/Preference'
 import type { User } from '@/domain/user/User'
+import { TooManyPasswordAttemptsError } from '@/domain/user/errors'
 import i18n from '@/i18n'
 import { primevueLocaleEn } from '@/i18n/primevueLocaleEn'
 import { primevueLocaleFr } from '@/i18n/primevueLocaleFr'
 
 const t = i18n.global.t.bind(i18n.global)
+
+const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 const sampleUser: User = {
   id: 'user-1',
@@ -37,8 +41,8 @@ const router = createRouter({
 
 function mountProfilePage(
   notificationPreferencesRepository = new InMemoryNotificationPreferencesRepository(),
+  userRepository = new InMemoryUserRepository().setCurrent(sampleUser),
 ) {
-  const userRepository = new InMemoryUserRepository().setCurrent(sampleUser)
   const { pinia, container } = createTestContext({
     userRepository,
     notificationPreferencesRepository,
@@ -49,7 +53,11 @@ function mountProfilePage(
       provide: { [CONTAINER_KEY as symbol]: container },
       // MainLayout renders the router-dependent sidebar (MainMenu) — the
       // page's own logic is what's under test here, not the app chrome.
-      stubs: { MainLayout: { template: '<div><slot /></div>' } },
+      stubs: {
+        MainLayout: { template: '<div><slot /></div>' },
+        // Rendered in place rather than teleported, so the form can be driven.
+        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+      },
     },
   })
   return { wrapper, container }
@@ -199,6 +207,38 @@ describe('ProfilePage', () => {
         notifyOnVaultLock: true,
         notifyOnVaultUnlock: false,
       })
+    })
+  })
+
+  describe('password change', () => {
+    beforeEach(() => toastAdd.mockClear())
+
+    it('gives the wait when the current password was tried too often', async () => {
+      const userRepository = new InMemoryUserRepository().setCurrent(sampleUser)
+      vi.spyOn(userRepository, 'updatePassword').mockRejectedValue(
+        new TooManyPasswordAttemptsError(42),
+      )
+      const { wrapper } = mountProfilePage(undefined, userRepository)
+      await flushPromises()
+
+      for (const id of ['oldPassword', 'newPassword', 'confirmPassword']) {
+        await wrapper
+          .find(`#${id} input`)
+          .setValue(id === 'oldPassword' ? 'Current-1' : 'New-password-2')
+      }
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text() === t('common.update'))!
+        .trigger('click')
+      await flushPromises()
+
+      expect(userRepository.updatePassword).toHaveBeenCalled()
+      expect(toastAdd).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          severity: 'warn',
+          detail: t('common.rateLimitedDetailWithSeconds', { seconds: 42 }),
+        }),
+      )
     })
   })
 })

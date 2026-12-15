@@ -1075,3 +1075,104 @@ def test_non_null_folder_migration_trims_folders_and_moves_empty_ones_to_the_roo
         tab_blank_id: "default",
         tab_padded_id: "Work",
     }
+
+
+NORMALIZED_EMAILS_REVISION = "954b72e6fbb0"
+"""Revision storing every user email, and every password login, trimmed and in lower case."""
+
+
+def _insert_user_with_password_login(database_url, email, login_email=None):
+    user_id = uuid4().hex
+    _insert_users_with_ids(database_url, [(user_id, email)])
+    engine = create_engine(database_url)
+    with engine.begin() as conn:
+        credential_id = uuid4().hex
+        conn.execute(
+            text("INSERT INTO iam__credential (id, kind, principal_id) VALUES (:id, 'password', :principal_id)"),
+            {"id": credential_id, "principal_id": user_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO iam__credential__password (credential_id, email, password_hash) VALUES (:id, :email, :h)"
+            ),
+            {"id": credential_id, "email": login_email or email, "h": b"hash"},
+        )
+    engine.dispose()
+
+
+def _insert_users_with_ids(database_url, users):
+    engine = create_engine(database_url)
+    with engine.begin() as conn:
+        for user_id, email in users:
+            conn.execute(text("INSERT INTO iam__principal (id, kind) VALUES (:id, 'user')"), {"id": user_id})
+            conn.execute(
+                text(
+                    "INSERT INTO iam__principal__user (principal_id, username, email, name, roles) "
+                    "VALUES (:id, :username, :email, 'Someone', '[]')"
+                ),
+                {"id": user_id, "username": user_id[:8], "email": email},
+            )
+    engine.dispose()
+
+
+def _emails(database_url, table):
+    engine = create_engine(database_url)
+    with engine.connect() as conn:
+        emails = sorted(conn.execute(text(f"SELECT email FROM {table}")).scalars())
+    engine.dispose()
+    return emails
+
+
+def test_normalized_emails_migration_trims_and_lowers_every_user_email_and_login(alembic_config, temp_database):
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
+    _insert_user_with_password_login(database_url, " Alice@Example.COM", login_email="Alice@Example.com ")
+    _insert_user_with_password_login(database_url, "bob@example.com")
+
+    command.upgrade(alembic_config, NORMALIZED_EMAILS_REVISION)
+
+    assert _emails(database_url, "iam__principal__user") == ["alice@example.com", "bob@example.com"]
+    assert _emails(database_url, "iam__credential__password") == ["alice@example.com", "bob@example.com"]
+
+
+def test_normalized_emails_migration_refuses_case_variants_names_them_and_writes_nothing(alembic_config, temp_database):
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
+    _insert_user_with_password_login(database_url, "Bob@example.com")
+    _insert_user_with_password_login(database_url, "bob@example.com ")
+    _insert_user_with_password_login(database_url, "Carol@example.com")
+
+    with pytest.raises(RuntimeError, match=r"bob@example\.com \(2 users: Bob@example\.com, bob@example\.com \)"):
+        command.upgrade(alembic_config, NORMALIZED_EMAILS_REVISION)
+
+    assert _emails(database_url, "iam__principal__user") == ["Bob@example.com", "Carol@example.com", "bob@example.com "]
+
+
+def test_normalized_emails_migration_refuses_a_login_that_would_match_another_users_profile(
+    alembic_config, temp_database
+):
+    """Bob's address would show Bob in search but sign Alice in: the upgrade stops and writes nothing."""
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
+    _insert_user_with_password_login(database_url, "alice@example.com", login_email="BOB@Example.com")
+    _insert_users_with_ids(database_url, [(uuid4().hex, "bob@example.com")])
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"bob@example\.com \(a profile: bob@example\.com, another account's password login: BOB@Example\.com\)",
+    ):
+        command.upgrade(alembic_config, NORMALIZED_EMAILS_REVISION)
+
+    assert _emails(database_url, "iam__credential__password") == ["BOB@Example.com"]
+
+
+def test_normalized_emails_migration_accepts_a_users_own_login_and_profile_on_one_address(
+    alembic_config, temp_database
+):
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, NON_NULL_FOLDER_REVISION)
+    _insert_user_with_password_login(database_url, "carol@example.com", login_email="Carol@Example.com")
+
+    command.upgrade(alembic_config, NORMALIZED_EMAILS_REVISION)
+
+    assert _emails(database_url, "iam__credential__password") == ["carol@example.com"]

@@ -161,7 +161,8 @@
           "type": "object",
           "properties": {
             "maxFailedAttempts": { "type": "integer", "minimum": 1 },
-            "lockoutSeconds": { "type": "integer", "minimum": 1 }
+            "lockoutSeconds": { "type": "integer", "minimum": 1 },
+            "emailSlowdownThreshold": { "type": "integer", "minimum": 0 }
           }
         },
         "serviceAccounts": {

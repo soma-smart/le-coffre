@@ -13,6 +13,7 @@ from identity_access_management_context.domain.exceptions import (
     UserNotFoundError,
     UserUpdateNotAllowedException,
 )
+from identity_access_management_context.domain.value_objects import EmailAddress
 from shared_kernel.application.gateways import DomainEventPublisher
 from shared_kernel.application.tracing import TracedUseCase
 from shared_kernel.domain.services import AdminPermissionChecker
@@ -41,12 +42,13 @@ class UpdateUserUseCase(TracedUseCase):
             raise UserNotFoundError(command.id)
 
         previous_email = user.email
-        email_changes = command.email != previous_email
+        email = EmailAddress(command.email).value
+        email_changes = email != previous_email
         if email_changes:
-            self._ensure_email_is_free(user.id, command.email)
+            self._ensure_email_is_free(user.id, email)
 
         user.username = command.username
-        user.email = command.email
+        user.email = email
         user.name = command.name
 
         # The password the user logs in with is found by the email the app shows them:
@@ -55,16 +57,16 @@ class UpdateUserUseCase(TracedUseCase):
         follows_email = (
             email_changes
             and self._has_password_login_on(user, previous_email)
-            and not self._has_password_login_on(user, command.email)
+            and not self._has_password_login_on(user, email)
         )
         if follows_email:
-            self._password_credential_record_repository.update_email(user.id, previous_email, command.email)
+            self._password_credential_record_repository.update_email(user.id, previous_email, email)
 
         try:
             self.user_repository.update(user)
         except Exception:
             if follows_email:
-                self._password_credential_record_repository.update_email(user.id, command.email, previous_email)
+                self._password_credential_record_repository.update_email(user.id, email, previous_email)
             raise
 
         event = UserUpdatedEvent(

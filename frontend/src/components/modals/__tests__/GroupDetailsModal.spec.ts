@@ -76,12 +76,17 @@ const DialogStub = defineComponent({
 async function mountModal(
   groupRepository: InMemoryGroupRepository,
   group: Group | null,
-  viewer: User = currentUser,
+  {
+    viewer = currentUser,
+    otherUsers = [],
+    stubs = {},
+  }: { viewer?: User; otherUsers?: User[]; stubs?: Record<string, unknown> } = {},
 ) {
   const userRepository = new InMemoryUserRepository()
     .setCurrent(viewer)
     .seed({ ...currentUser, id: 'member-1', name: 'Member One', email: 'member1@example.com' })
     .seed({ ...currentUser, id: 'owner-2', name: 'Owner Two', email: 'owner2@example.com' })
+  for (const user of otherUsers) userRepository.seed(user)
 
   const { pinia, container } = createTestContext({ groupRepository, userRepository })
 
@@ -96,7 +101,7 @@ async function mountModal(
     global: {
       plugins: [pinia],
       provide: { [CONTAINER_KEY as symbol]: container },
-      stubs: { Dialog: DialogStub },
+      stubs: { Dialog: DialogStub, ...stubs },
     },
   })
   await flushPromises()
@@ -202,7 +207,9 @@ describe('GroupDetailsModal add member action', () => {
   it('is offered to an administrator who is not in the group', async () => {
     const group: Group = { ...groupAlpha, owners: ['owner-2'], members: [] }
     const admin: User = { ...currentUser, roles: ['admin'] }
-    const wrapper = await mountModal(new InMemoryGroupRepository().seed(group), group, admin)
+    const wrapper = await mountModal(new InMemoryGroupRepository().seed(group), group, {
+      viewer: admin,
+    })
 
     expect(addMemberButton(wrapper)).toBe(true)
   })
@@ -212,5 +219,52 @@ describe('GroupDetailsModal add member action', () => {
     const wrapper = await mountModal(new InMemoryGroupRepository().seed(group), group)
 
     expect(addMemberButton(wrapper)).toBe(false)
+  })
+})
+
+// Renders each suggestion through the component's own option template, and
+// searches on demand.
+const AutoCompleteStub = defineComponent({
+  props: ['suggestions'],
+  emits: ['complete'],
+  setup(props, { slots, emit }) {
+    return () =>
+      h('div', [
+        h('button', { 'data-testid': 'search', onClick: () => emit('complete', { query: 'Bob' }) }),
+        ...(props.suggestions ?? []).map((option: unknown) =>
+          h('div', { 'data-testid': 'suggestion' }, slots.option?.({ option })),
+        ),
+      ])
+  },
+})
+
+describe('GroupDetailsModal member picker', () => {
+  it('tells namesakes apart by their full email', async () => {
+    const namesake = (id: string, email: string): User => ({
+      ...currentUser,
+      id,
+      username: 'bob',
+      name: 'Bob Durand',
+      email,
+      personalGroupId: null,
+    })
+    const repo = new InMemoryGroupRepository().seed(groupAlpha)
+    const wrapper = await mountModal(repo, groupAlpha, {
+      otherUsers: [
+        namesake('bob-1', 'bob.durand@example.com'),
+        namesake('bob-2', 'bob.durand@partner.example'),
+      ],
+      stubs: { AutoComplete: AutoCompleteStub },
+    })
+
+    await wrapper.find('[data-testid="search"]').trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    await flushPromises()
+
+    const suggestions = wrapper.findAll('[data-testid="suggestion"]').map((s) => s.text())
+    expect(suggestions).toEqual([
+      expect.stringContaining('bob.durand@example.com'),
+      expect.stringContaining('bob.durand@partner.example'),
+    ])
   })
 })
