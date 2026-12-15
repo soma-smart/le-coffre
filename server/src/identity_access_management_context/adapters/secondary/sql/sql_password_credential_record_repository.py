@@ -72,5 +72,7 @@ class SqlPasswordCredentialRecordRepository(SQLBaseRepository, PasswordCredentia
         return self._to_entity(*found[0]) if found else None
 
     def get_by_email_ignoring_case(self, email: str) -> PasswordCredentialRecord | None:
-        found = self._find_all(func.lower(PasswordCredentialRecordTable.email) == email.strip().lower())
+        """Matched like the login attempt counters: without case or surrounding spaces, on both sides."""
+        stored = func.lower(func.trim(PasswordCredentialRecordTable.email))
+        found = self._find_all(stored == email.strip().lower())
         return self._to_entity(*found[0]) if found else None

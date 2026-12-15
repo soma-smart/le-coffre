@@ -115,3 +115,18 @@ def test_given_an_email_spelled_differently_should_still_return_its_holder(
 
     assert contact is not None
     assert contact.user_id == alice_id
+
+
+def test_given_an_email_stored_with_surrounding_spaces_should_still_return_its_holder(
+    database_engine, sql_user_repository, sql_password_credential_record_repository
+):
+    alice_id = uuid4()
+    sql_user_repository.save(User(id=alice_id, username="alice", email=" Alice@Example.com ", name="Alice", roles=[]))
+    sql_password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=alice_id, email=" Alice@Example.com ", password_hash=b"hash")
+    )
+
+    contact = _build_api(database_engine).get_password_login_contact("alice@example.com")
+
+    assert contact is not None
+    assert contact.user_id == alice_id
