@@ -20,7 +20,8 @@ class _HeldExecutor(Executor):
         return Future()
 
     def run_all(self) -> None:
-        for fn, args, kwargs in self.jobs:
+        jobs, self.jobs = self.jobs, []
+        for fn, args, kwargs in jobs:
             fn(*args, **kwargs)
 
 
@@ -53,3 +54,37 @@ def test_a_failure_on_the_executor_is_logged(user_contact_gateway, email_gateway
         executor.run_all()
 
     assert "Failed to send the login-slowdown notification" in caplog.text
+
+
+def test_warnings_past_the_bound_are_dropped_rather_than_queued(
+    user_contact_gateway, email_gateway, app_base_url, caplog
+):
+    executor = _HeldExecutor()
+    subscriber = LoginAttemptsSlowedEventSubscriber(
+        NotifyLoginAttemptsSlowedUseCase(user_contact_gateway, email_gateway, app_base_url),
+        executor=executor,
+        max_pending=2,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        for index in range(3):
+            subscriber.handle(LoginAttemptsSlowedEvent(email=f"user{index}@example.com"))
+
+    assert len(executor.jobs) == 2
+    assert "Too many login-slowdown notifications waiting to be sent" in caplog.text
+
+
+def test_a_sent_or_failed_warning_frees_its_place(user_contact_gateway, email_gateway, app_base_url):
+    def _fail(command):
+        raise RuntimeError("boom")
+
+    executor = _HeldExecutor()
+    use_case = NotifyLoginAttemptsSlowedUseCase(user_contact_gateway, email_gateway, app_base_url)
+    use_case.execute = _fail
+    subscriber = LoginAttemptsSlowedEventSubscriber(use_case, executor=executor, max_pending=1)
+
+    subscriber.handle(LoginAttemptsSlowedEvent(email=EMAIL))
+    executor.run_all()
+    subscriber.handle(LoginAttemptsSlowedEvent(email=EMAIL))
+
+    assert len(executor.jobs) == 1

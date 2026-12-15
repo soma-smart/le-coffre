@@ -147,7 +147,7 @@ logging.getLogger().addFilter(RequestIdFilter())
 
 logger = logging.getLogger(__name__)
 
-# Bound on draining notification_executor at shutdown: see
+# Bound on draining each notification executor at shutdown: see
 # _shutdown_notification_executor().
 NOTIFICATION_SHUTDOWN_TIMEOUT_SECONDS = 15
 
@@ -305,8 +305,6 @@ async def lifespan(app: FastAPI):
     domain_event_publisher.subscribe(OwnerAddedToGroupEvent, owner_promoted_subscriber.handle)
 
     # Emails sent off the request thread, one at a time and in order.
-    notification_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notifications")
-
     # Notification: a browser extension was paired (reactive, subscribes to
     # ExtensionPairedEvent). The net under the approval page: whoever approved
     # a pairing they did not start hears about it within minutes.
@@ -322,8 +320,10 @@ async def lifespan(app: FastAPI):
     notify_login_attempts_slowed_use_case = NotifyLoginAttemptsSlowedUseCase(
         user_contact_gateway, email_gateway, app_base_url=base_url
     )
+    # Its own executor: a burst of these must not hold up the vault emails below.
+    login_notification_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="login-notifications")
     login_attempts_slowed_subscriber = LoginAttemptsSlowedEventSubscriber(
-        notify_login_attempts_slowed_use_case, executor=notification_executor
+        notify_login_attempts_slowed_use_case, executor=login_notification_executor
     )
     domain_event_publisher.subscribe(LoginAttemptsSlowedEvent, login_attempts_slowed_subscriber.handle)
 
@@ -333,12 +333,13 @@ async def lifespan(app: FastAPI):
 
     # Notification: vault lock / unlock emails to opted-in users (reactive, subscribes
     # to VaultLockedEvent / VaultUnlockedEvent). Sent off the request thread, in order.
+    vault_notification_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vault-notifications")
     vault_state_subscriber = VaultStateChangedEventSubscriber(
         session_maker=SessionLocal,
         recipient_gateway=PrivateApiRecipientGateway(UserContactInfoApi(session_maker=SessionLocal)),
         email_gateway=email_gateway,
         app_base_url=base_url,
-        executor=notification_executor,
+        executor=vault_notification_executor,
     )
     domain_event_publisher.subscribe(VaultLockedEvent, vault_state_subscriber.handle_locked)
     domain_event_publisher.subscribe(VaultUnlockedEvent, vault_state_subscriber.handle_unlocked)
@@ -397,7 +398,10 @@ async def lifespan(app: FastAPI):
         pass
     # Let queued notifications go out rather than drop them, but bounded:
     # see _shutdown_notification_executor().
-    await _shutdown_notification_executor(notification_executor, NOTIFICATION_SHUTDOWN_TIMEOUT_SECONDS)
+    await asyncio.gather(
+        _shutdown_notification_executor(vault_notification_executor, NOTIFICATION_SHUTDOWN_TIMEOUT_SECONDS),
+        _shutdown_notification_executor(login_notification_executor, NOTIFICATION_SHUTDOWN_TIMEOUT_SECONDS),
+    )
     logger.info("Application shutting down")
     # Flush and shut down OTel providers to avoid losing buffered spans/metrics/logs
     if _otel_providers is not None:
