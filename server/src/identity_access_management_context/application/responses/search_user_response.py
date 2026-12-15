@@ -7,3 +7,4 @@ class SearchUserResponse:
     id: UUID
     username: str
     name: str
+    email: str

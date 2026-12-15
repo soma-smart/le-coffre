@@ -178,6 +178,7 @@ function searchItemToSearchUser(dto: SearchUserResponse): SearchUser {
     id: dto.id,
     username: dto.username,
     name: dto.name,
+    email: dto.email,
   }
 }
 
