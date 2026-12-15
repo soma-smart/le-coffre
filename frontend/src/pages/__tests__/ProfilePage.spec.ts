@@ -213,7 +213,7 @@ describe('ProfilePage', () => {
   describe('password change', () => {
     beforeEach(() => toastAdd.mockClear())
 
-    it('leaves the wait to the global notice when the current password was tried too often', async () => {
+    it('gives the wait when the current password was tried too often', async () => {
       const userRepository = new InMemoryUserRepository().setCurrent(sampleUser)
       vi.spyOn(userRepository, 'updatePassword').mockRejectedValue(
         new TooManyPasswordAttemptsError(42),
@@ -233,7 +233,12 @@ describe('ProfilePage', () => {
       await flushPromises()
 
       expect(userRepository.updatePassword).toHaveBeenCalled()
-      expect(toastAdd).not.toHaveBeenCalled()
+      expect(toastAdd).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          severity: 'warn',
+          detail: t('common.rateLimitedDetailWithSeconds', { seconds: 42 }),
+        }),
+      )
     })
   })
 })

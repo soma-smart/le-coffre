@@ -208,8 +208,18 @@ const updatePassword = async () => {
     showPasswordDialog.value = false
     resetPasswordForm()
   } catch (err: unknown) {
-    // The global rate-limit notice already gives the wait: a second toast would repeat it.
-    if (err instanceof TooManyPasswordAttemptsError) return
+    if (err instanceof TooManyPasswordAttemptsError) {
+      toast.add({
+        severity: 'warn',
+        summary: t('common.rateLimitedSummary'),
+        detail:
+          err.retryAfterSeconds > 0
+            ? t('common.rateLimitedDetailWithSeconds', { seconds: err.retryAfterSeconds })
+            : t('common.rateLimitedDetail'),
+        life: 5000,
+      })
+      return
+    }
     console.error('Error updating password:', err)
     // UserDomainError/Error messages come from the backend or an unknown
     // failure — not ours to translate. Only our own fallback text is.
