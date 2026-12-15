@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from enum import StrEnum
 from uuid import UUID
 
@@ -212,6 +213,19 @@ class CannotDeleteGroupStillUsedException(IdentityAccessManagementDomainError):
 
     def __init__(self, group_id: UUID):
         super().__init__(f"Cannot delete group '{group_id}' because it is still in use")
+
+
+class CannotDeleteSoleOwnerOfUsedGroupsException(IdentityAccessManagementDomainError):
+    """Raised when deleting a user would leave groups still in use without any owner"""
+
+    def __init__(self, user_id: UUID, group_names: Sequence[str]):
+        self.user_id = user_id
+        self.group_names = tuple(group_names)
+        names = ", ".join(f"'{name}'" for name in self.group_names)
+        super().__init__(
+            f"Cannot delete this user: they are the only owner of {names}. "
+            "Make another member an owner of these groups first."
+        )
 
 
 # Admin-related exceptions
