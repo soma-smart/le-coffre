@@ -317,8 +317,8 @@ async def lifespan(app: FastAPI):
     extension_paired_subscriber = ExtensionPairedEventSubscriber(notify_extension_paired_use_case)
     domain_event_publisher.subscribe(ExtensionPairedEvent, extension_paired_subscriber.handle)
 
-    # Notification: failed sign-ins on one email, spread over addresses, are now
-    # slowed down (subscribes to LoginAttemptsSlowedEvent, once per episode).
+    # Notification: failed sign-ins on one email reached the slowdown threshold
+    # (subscribes to LoginAttemptsSlowedEvent, once per episode).
     notify_login_attempts_slowed_use_case = NotifyLoginAttemptsSlowedUseCase(
         user_contact_gateway, email_gateway, app_base_url=base_url
     )

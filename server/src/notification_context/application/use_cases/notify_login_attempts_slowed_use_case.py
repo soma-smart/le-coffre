@@ -12,10 +12,10 @@ logger = logging.getLogger(__name__)
 class NotifyLoginAttemptsSlowedUseCase(TracedUseCase):
     """Tell an account holder that failed sign-ins on their email are being slowed down.
 
-    Sent once per episode, when attempts spread over several addresses cross
-    the threshold: a typo streak from one place never gets that far. Only an
-    address that signs in with a password is written to, so guessing at random
-    emails does not turn the server into a mailer.
+    Sent once per episode, when failed attempts on the email reach the
+    threshold, wherever they come from. Only an email that a password login
+    uses is written to, so guessing at random emails does not turn the server
+    into a mailer.
 
     Courtesy send: a lookup or delivery failure is logged and never surfaces on
     the sign-in attempt that triggered it.
@@ -39,9 +39,9 @@ class NotifyLoginAttemptsSlowedUseCase(TracedUseCase):
         subject = "Repeated failed sign-in attempts on your account"
         body = (
             f"Hello {contact.display_name},\n\n"
-            "Many sign-in attempts with a wrong password were made on your Le Coffre account, "
-            "from several addresses. Further attempts are now slowed down, except from addresses "
-            "that recently signed in to your account.\n\n"
+            "Many sign-in attempts with a wrong password were made on your Le Coffre account. "
+            "Further attempts are now slowed down, except from addresses that recently signed in "
+            "to your account.\n\n"
             "If this was not you, someone may be trying to guess your password. "
             "If it is weak or used elsewhere, change it from your profile:\n"
             f"{self._app_base_url}/profile"

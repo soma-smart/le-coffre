@@ -20,9 +20,9 @@ def test_should_email_the_holder_of_the_password_login(user_contact_gateway, ema
     assert sent["subject"] == "Repeated failed sign-in attempts on your account"
     assert sent["body"] == (
         "Hello Alice,\n\n"
-        "Many sign-in attempts with a wrong password were made on your Le Coffre account, "
-        "from several addresses. Further attempts are now slowed down, except from addresses "
-        "that recently signed in to your account.\n\n"
+        "Many sign-in attempts with a wrong password were made on your Le Coffre account. "
+        "Further attempts are now slowed down, except from addresses that recently signed in "
+        "to your account.\n\n"
         "If this was not you, someone may be trying to guess your password. "
         "If it is weak or used elsewhere, change it from your profile:\n"
         "https://le-coffre.example.com/profile"

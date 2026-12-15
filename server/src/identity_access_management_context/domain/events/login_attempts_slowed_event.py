@@ -6,7 +6,7 @@ from shared_kernel.domain.value_objects import EventPriority
 
 
 class LoginAttemptsSlowedEvent(DomainEvent):
-    """Failed password attempts on one email, spread over addresses, reached the slowdown threshold.
+    """Failed password attempts on one email reached the slowdown threshold.
 
     Raised once per episode, so the holder of the address can be told without
     being sent an email per attempt.
