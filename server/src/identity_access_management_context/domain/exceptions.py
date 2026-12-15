@@ -221,9 +221,10 @@ class CannotDeleteSoleOwnerOfUsedGroupsException(IdentityAccessManagementDomainE
     def __init__(self, user_id: UUID, group_names: Sequence[str]):
         self.user_id = user_id
         self.group_names = tuple(group_names)
+        names = ", ".join(f"'{name}'" for name in self.group_names)
         super().__init__(
-            f"Cannot delete this user: they are the only owner of {', '.join(self.group_names)}. "
-            "Add another owner to these groups first."
+            f"Cannot delete this user: they are the only owner of {names}. "
+            "Make another member an owner of these groups first."
         )
 
 

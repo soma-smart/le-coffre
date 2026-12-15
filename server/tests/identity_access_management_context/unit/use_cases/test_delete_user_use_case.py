@@ -581,6 +581,10 @@ def test_given_the_sole_owner_of_groups_still_in_use_when_deleting_them_then_it_
         use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
 
     assert refused.value.group_names == ("Finance", "Payroll")
+    assert str(refused.value) == (
+        "Cannot delete this user: they are the only owner of 'Finance', 'Payroll'. "
+        "Make another member an owner of these groups first."
+    )
     assert user_repository.get_by_id(user_id) is not None
     assert all(group_member_repository.is_owner(group_id, user_id) for group_id in [*used, unused])
     assert group_repository.get_by_id(personal_group_id) is not None
