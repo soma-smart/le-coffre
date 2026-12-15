@@ -11,6 +11,7 @@ from identity_access_management_context.adapters.secondary.sql import (
 from identity_access_management_context.application.commands import GetUserCommand
 from identity_access_management_context.application.use_cases import GetUserUseCase
 from identity_access_management_context.domain.exceptions import UserNotFoundError
+from identity_access_management_context.domain.value_objects import EmailAddress
 
 
 @dataclass(frozen=True)
@@ -40,12 +41,9 @@ class UserContactInfoApi:
             return UserContactInfo(user_id=user.id, email=user.email, display_name=user.name)
 
     def get_password_login_contact(self, email: str) -> UserContactInfo | None:
-        """The user who signs in with a password under this email, or None when no password login uses it.
-
-        Matched without case or surrounding spaces, like the login attempt counters.
-        """
+        """The user who signs in with a password under this email, or None when no password login uses it."""
         with self._session_maker() as session:
-            credential_record = SqlPasswordCredentialRecordRepository(session).get_by_email_ignoring_case(email)
+            credential_record = SqlPasswordCredentialRecordRepository(session).get_by_email(EmailAddress(email).value)
             if credential_record is None:
                 return None
             try:
