@@ -5,7 +5,7 @@ from .group_event_repository import GroupEventRepository
 from .group_member_repository import GroupMemberRepository
 from .group_repository import GroupRepository
 from .group_usage_gateway import GroupUsageGateway
-from .login_lockout_gateway import LockoutStatus, LoginLockoutGateway
+from .login_lockout_gateway import LoginAttemptDecision, LoginLockoutGateway
 from .one_time_link_revocation_gateway import OneTimeLinkRevocationGateway
 from .password_credential_record_repository import PasswordCredentialRecordRepository
 from .password_hashing_gateway import PasswordHashingGateway
@@ -60,7 +60,7 @@ __all__ = [
     "GroupUsageGateway",
     "OneTimeLinkRevocationGateway",
     "LoginLockoutGateway",
-    "LockoutStatus",
+    "LoginAttemptDecision",
     "UserEventRepository",
     "GroupEventRepository",
     "SsoEventRepository",

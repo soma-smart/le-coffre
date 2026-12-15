@@ -339,6 +339,7 @@ def get_delete_user_usecase(
     service_account_revocation_service: ServiceAccountRevocationService = Depends(
         get_service_account_revocation_service
     ),
+    group_usage_gateway: GroupUsageGateway = Depends(get_group_usage_gateway),
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -352,6 +353,7 @@ def get_delete_user_usecase(
         time_provider,
         auth_session_repository,
         service_account_revocation_service,
+        group_usage_gateway,
     )
 
 
@@ -376,6 +378,10 @@ def get_update_user_usecase(
     )
 
 
+def get_login_lockout_gateway(request: Request) -> LoginLockoutGateway:
+    return request.app.state.login_lockout_gateway
+
+
 def get_update_user_password_usecase(
     password_credential_record_repository: PasswordCredentialRecordRepository = Depends(
         get_password_credential_record_repository
@@ -390,6 +396,7 @@ def get_update_user_password_usecase(
     ),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     admin_event_repository: AdminEventRepository = Depends(get_admin_event_repository),
+    login_lockout_gateway: LoginLockoutGateway = Depends(get_login_lockout_gateway),
 ):
     return UpdateUserPasswordUseCase(
         password_credential_record_repository,
@@ -401,6 +408,7 @@ def get_update_user_password_usecase(
         token_credential_record_repository,
         event_publisher,
         admin_event_repository,
+        login_lockout_gateway,
     )
 
 
@@ -446,10 +454,6 @@ def get_get_user_me_usecase(
 
 
 # Authentication Use Cases
-def get_login_lockout_gateway(request: Request) -> LoginLockoutGateway:
-    return request.app.state.login_lockout_gateway
-
-
 def get_password_authenticator(
     password_credential_record_repository: PasswordCredentialRecordRepository = Depends(
         get_password_credential_record_repository
@@ -559,6 +563,9 @@ def get_sso_login_usecase(
     sso_authenticator: SSOAuthenticator = Depends(get_sso_authenticator),
     sso_credential_record_repository: SSOCredentialRecordRepository = Depends(get_sso_credential_record_repository),
     user_repository: UserRepository = Depends(get_user_repository),
+    password_credential_record_repository: PasswordCredentialRecordRepository = Depends(
+        get_password_credential_record_repository
+    ),
     auth_session_repository: AuthSessionRepository = Depends(get_auth_session_repository),
     password_hashing_gateway: PasswordHashingGateway = Depends(get_password_hashing_gateway),
     token_gateway: TokenGateway = Depends(get_token_gateway),
@@ -575,6 +582,7 @@ def get_sso_login_usecase(
         sso_authenticator,
         sso_credential_record_repository,
         user_repository,
+        password_credential_record_repository,
         auth_session_repository,
         password_hashing_gateway,
         token_gateway,

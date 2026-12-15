@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -17,6 +17,7 @@ from identity_access_management_context.domain.entities import (
 from identity_access_management_context.domain.events import (
     AdminLoginEvent,
     AdminLoginFailedEvent,
+    LoginAttemptsSlowedEvent,
 )
 from identity_access_management_context.domain.exceptions import (
     AccountLockedException,
@@ -82,9 +83,9 @@ def test_should_authenticate_admin_and_return_jwt_token(
     assert response.jwt_token == f"jwt_token_for_{user_id}_uniqueness"
     assert response.admin_id == user_id
     assert response.email == email
-    # A successful login clears any failure state the lockout gateway was tracking.
-    assert login_lockout_gateway.successful_login_calls == [email]
-    assert login_lockout_gateway.failed_login_calls == []
+    # Counted on entry like any attempt, then given back once the password proved right.
+    assert login_lockout_gateway.attempts == [(email, "unknown")]
+    assert login_lockout_gateway.successful_login_calls == [(email, "unknown")]
 
 
 def test_should_raise_exception_for_wrong_password(
@@ -104,7 +105,9 @@ def test_should_raise_exception_for_wrong_password(
     with pytest.raises(InvalidCredentialsException):
         use_case.execute(command)
 
-    assert login_lockout_gateway.failed_login_calls == [email]
+    assert login_lockout_gateway.attempts == [(email, "unknown")]
+    assert login_lockout_gateway.successful_login_calls == []
+    assert login_lockout_gateway.failed_login_calls == [(email, "unknown")]
 
 
 def test_should_raise_exception_for_non_existent_admin(
@@ -116,7 +119,8 @@ def test_should_raise_exception_for_non_existent_admin(
     with pytest.raises(AdminNotFoundException):
         use_case.execute(command)
 
-    assert login_lockout_gateway.failed_login_calls == ["nonexistent@lecoffre.com"]
+    assert login_lockout_gateway.attempts == [("nonexistent@lecoffre.com", "unknown")]
+    assert login_lockout_gateway.successful_login_calls == []
 
 
 def test_given_an_authentication_error_without_a_reason_when_logging_in_then_it_fails_like_a_login(
@@ -142,7 +146,8 @@ def test_given_an_authentication_error_without_a_reason_when_logging_in_then_it_
     (stored,) = admin_event_repository.events
     assert stored["event_type"] == "AdminLoginFailedEvent"
     assert stored["event_data"]["reason"] == "Authentication failed"
-    assert login_lockout_gateway.failed_login_calls == [email]
+    assert login_lockout_gateway.attempts == [(email, "unknown")]
+    assert login_lockout_gateway.successful_login_calls == []
 
 
 def test_should_return_refresh_token_on_successful_login(
@@ -414,8 +419,86 @@ def test_given_locked_email_when_logging_in_should_not_record_a_new_failed_login
     with pytest.raises(AccountLockedException):
         use_case.execute(AdminLoginCommand(email=email, password="secure123!"))
 
-    assert login_lockout_gateway.failed_login_calls == []
+    assert login_lockout_gateway.attempts == []
     assert login_lockout_gateway.successful_login_calls == []
+
+
+def test_given_a_client_address_when_logging_in_should_key_the_attempt_by_email_and_address(
+    use_case: PasswordLoginUseCase,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+):
+    with pytest.raises(AdminNotFoundException):
+        use_case.execute(AdminLoginCommand(email="nobody@lecoffre.com", password="x", client_ip="203.0.113.10"))
+
+    assert login_lockout_gateway.attempts == [("nobody@lecoffre.com", "203.0.113.10")]
+
+
+def test_given_a_slowed_down_email_when_logging_in_should_refuse_and_audit_it_as_too_many_attempts(
+    use_case: PasswordLoginUseCase,
+    password_hashing_gateway: FakePasswordHashingGateway,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    admin_event_repository,
+):
+    email = "admin@lecoffre.com"
+    login_lockout_gateway.force_slowdown(email, retry_after=8)
+
+    with pytest.raises(AccountLockedException) as excinfo:
+        use_case.execute(AdminLoginCommand(email=email, password="secure123!"))
+
+    assert excinfo.value.retry_after_seconds == 8
+    assert password_hashing_gateway.get_verification_count() == 0
+    (stored,) = admin_event_repository.events
+    assert stored["event_data"]["reason"] == "Too many attempts"
+
+
+def test_given_the_attempt_that_starts_a_slowdown_when_logging_in_should_announce_it_once(
+    use_case: PasswordLoginUseCase,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    event_publisher: FakeDomainEventPublisher,
+):
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
+
+    for _ in range(2):
+        with pytest.raises(AdminNotFoundException):
+            use_case.execute(AdminLoginCommand(email="target@lecoffre.com", password="guess"))
+
+    (announced,) = event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent)
+    assert announced.email == "target@lecoffre.com"
+
+
+def test_given_the_attempt_that_starts_a_slowdown_when_it_is_spelled_differently_should_announce_the_counted_email(
+    use_case: PasswordLoginUseCase,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    event_publisher: FakeDomainEventPublisher,
+):
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
+
+    with pytest.raises(AdminNotFoundException):
+        use_case.execute(AdminLoginCommand(email=" Target@LeCoffre.com ", password="guess"))
+
+    (announced,) = event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent)
+    assert announced.email == "target@lecoffre.com"
+
+
+def test_given_the_attempt_that_starts_a_slowdown_when_the_password_is_right_should_not_announce_it(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    event_publisher: FakeDomainEventPublisher,
+):
+    user_id = UUID("7d742e0e-bb76-4728-83ef-8d546d7c62e5")
+    email = "admin@lecoffre.com"
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=user_id, email=email, password_hash=b"hashed(secure123!)")
+    )
+    user_repository.save(User(id=user_id, username="admin", email=email, name="Admin User", roles=[ADMIN_ROLE]))
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
+
+    use_case.execute(AdminLoginCommand(email=email, password="secure123!"))
+
+    assert event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent) == []
+    assert login_lockout_gateway.successful_login_calls == [(email, "unknown")]
 
 
 # ── Constant-time password verification (timing-attack mitigation) ──────
@@ -473,70 +556,16 @@ def test_given_nonexistent_email_should_record_failed_login_after_dummy_verify(
     with pytest.raises(AdminNotFoundException):
         use_case.execute(command)
 
-    assert login_lockout_gateway.failed_login_calls == ["nonexistent@lecoffre.com"]
+    assert login_lockout_gateway.attempts == [("nonexistent@lecoffre.com", "unknown")]
+    assert login_lockout_gateway.successful_login_calls == []
 
 
 # ── Lockout-gateway outage resilience ──────────────────────────────────
 #
-# These tests guard against a fail-open brute-force window when the lockout
-# gateway can't record writes (SQL/Redis outage on a future adapter). The
-# in-memory impl can't realistically raise, but the Protocol must be resilient
-# the day a networked adapter lands — without these tests, a silent migration
-# that breaks counter writes would let an attacker retry indefinitely because
-# the counter never increments. The contract: a broken counter write does NOT
-# change the user-visible 401 response (no enumeration oracle), does NOT
-# swallow the original credential failure, and DOES surface an operator-visible
-# log so SRE can correlate the lockout-store outage.
-
-
-def test_given_record_failed_login_raises_when_credentials_are_wrong_should_still_raise_invalid_credentials(
-    use_case: PasswordLoginUseCase,
-    password_credential_record_repository: FakePasswordCredentialRecordRepository,
-    login_lockout_gateway: FakeLoginLockoutGateway,
-    event_publisher: FakeDomainEventPublisher,
-    admin_event_repository,
-    caplog: pytest.LogCaptureFixture,
-):
-    user_id = UUID("7d742e0e-bb76-4728-83ef-8d546d7c62e5")
-    email = "admin@lecoffre.com"
-    password_credential_record_repository.save(
-        PasswordCredentialRecord(principal_id=user_id, email=email, password_hash=b"hashed(secure123!)"),
-    )
-    login_lockout_gateway.make_record_failed_raise(RuntimeError("lockout store unreachable"))
-
-    with caplog.at_level(
-        "ERROR", logger="identity_access_management_context.application.use_cases.password_login_use_case"
-    ):
-        with pytest.raises(InvalidCredentialsException):
-            use_case.execute(AdminLoginCommand(email=email, password="wrong_password"))
-
-    # Audit trail must still be intact — event publishing happens before the
-    # counter write, so a store outage doesn't cost forensic visibility.
-    events = event_publisher.get_published_events_of_type(AdminLoginFailedEvent)
-    assert len(events) == 1
-    assert events[0].reason == "Invalid credentials"
-    assert len(admin_event_repository.events) == 1
-    # SRE signal: the counter outage surfaced at ERROR with exc_info so Sentry groups them.
-    errors = [rec for rec in caplog.records if rec.levelname == "ERROR" and "lockout" in rec.getMessage().lower()]
-    assert errors, "counter-write failure must log at ERROR so operators can see the outage"
-    assert errors[0].exc_info is not None
-
-
-def test_given_record_failed_login_raises_when_email_is_unknown_should_still_raise_admin_not_found(
-    use_case: PasswordLoginUseCase,
-    login_lockout_gateway: FakeLoginLockoutGateway,
-    caplog: pytest.LogCaptureFixture,
-):
-    login_lockout_gateway.make_record_failed_raise(RuntimeError("lockout store unreachable"))
-
-    with caplog.at_level(
-        "ERROR", logger="identity_access_management_context.application.use_cases.password_login_use_case"
-    ):
-        with pytest.raises(AdminNotFoundException):
-            use_case.execute(AdminLoginCommand(email="nobody@lecoffre.com", password="any"))
-
-    errors = [rec for rec in caplog.records if rec.levelname == "ERROR" and "lockout" in rec.getMessage().lower()]
-    assert errors, "counter-write failure must log at ERROR"
+# Failures are counted on entry, before the password is checked, so there is no
+# write left to lose on the failure path. A broken reset on success must still
+# not deny a correct password: it would turn a counter-store outage into a full
+# login outage.
 
 
 def test_given_record_successful_login_raises_when_credentials_are_correct_should_still_issue_tokens(
@@ -601,6 +630,69 @@ def test_should_refuse_credentials_that_outlived_their_user(
     with pytest.raises(AdminNotFoundException):
         use_case.execute(command)
 
-    assert login_lockout_gateway.failed_login_calls == [email]
+    assert login_lockout_gateway.attempts == [(email, "unknown")]
+    assert login_lockout_gateway.successful_login_calls == []
     events = event_publisher.get_published_events_of_type(AdminLoginFailedEvent)
     assert [e.reason for e in events] == ["Orphaned credentials"]
+
+
+def test_given_the_lookup_breaks_when_logging_in_should_report_the_attempt_unchecked_and_warn_no_one(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    event_publisher: FakeDomainEventPublisher,
+):
+    def _outage(email: str):
+        raise RuntimeError("database unreachable")
+
+    password_credential_record_repository.get_by_email = _outage
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
+
+    with pytest.raises(RuntimeError):
+        use_case.execute(AdminLoginCommand(email="target@lecoffre.com", password="guess"))
+
+    assert login_lockout_gateway.unchecked_attempt_calls == [("target@lecoffre.com", "unknown")]
+    assert login_lockout_gateway.failed_login_calls == []
+    assert event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent) == []
+
+
+def test_given_the_failure_report_breaks_when_logging_in_should_still_refuse_the_password(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+):
+    def _outage(attempt_id: int):
+        raise RuntimeError("lockout store unreachable")
+
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(
+            principal_id=UUID("7d742e0e-bb76-4728-83ef-8d546d7c62e5"),
+            email="admin@lecoffre.com",
+            password_hash=b"hashed(secure123!)",
+        )
+    )
+    login_lockout_gateway.record_failed_login = _outage
+
+    with pytest.raises(InvalidCredentialsException):
+        use_case.execute(AdminLoginCommand(email="admin@lecoffre.com", password="wrong_password"))
+
+
+def test_given_the_email_in_another_case_when_logging_in_then_the_account_is_found_and_counted_as_itself(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+):
+    user_id = uuid4()
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=user_id, email="bob@example.com", password_hash=b"hashed(secure123!)")
+    )
+    user_repository.save(User(id=user_id, username="bob", email="bob@example.com", name="Bob", roles=[]))
+
+    with pytest.raises(InvalidCredentialsException):
+        use_case.execute(AdminLoginCommand(email=" BOB@example.com", password="wrong"))
+    response = use_case.execute(AdminLoginCommand(email="Bob@Example.COM", password="secure123!"))
+
+    assert response.admin_id == user_id
+    assert login_lockout_gateway.failed_login_calls == [("bob@example.com", "unknown")]
+    assert login_lockout_gateway.successful_login_calls == [("bob@example.com", "unknown")]

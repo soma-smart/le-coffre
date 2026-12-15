@@ -4,7 +4,7 @@ Nullable: existing revoked links keep no reason, as do the ones someone
 revokes by hand.
 
 Revision ID: 31830d4a98c9
-Revises: 3f55d54fd53a
+Revises: 954b72e6fbb0
 Create Date: 2026-12-10 16:37:05.423894
 
 """
@@ -17,7 +17,7 @@ import sqlmodel
 
 # revision identifiers, used by Alembic.
 revision: str = '31830d4a98c9'
-down_revision: Union[str, Sequence[str], None] = '3f55d54fd53a'
+down_revision: Union[str, Sequence[str], None] = '954b72e6fbb0'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

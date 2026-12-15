@@ -168,3 +168,12 @@ def test_given_a_creation_when_it_succeeds_then_it_is_audited_without_the_token(
     payload = json.dumps(event["event_data"])
     assert response.token not in payload
     assert hashlib.sha256(response.token.encode()).hexdigest() not in payload
+
+
+def test_given_a_creation_when_checking_the_cap_then_the_count_is_taken_under_the_groups_lock(
+    use_case, owner, groups, service_account_repository
+):
+    """Two creations at once must not both read the count below the cap before either inserts."""
+    _create(use_case, owner)
+
+    assert service_account_repository.counted_for_update == [GROUP_ID]

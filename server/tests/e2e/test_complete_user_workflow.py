@@ -410,7 +410,8 @@ def test_complete_user_workflow(
         "/api/users/me/password",
         json={"old_password": old_password, "new_password": "AnotherPassword456!"},
     )
-    assert wrong_old_response.status_code == 401
+    # 400, not 401: the session is fine, so the client must not refresh it and resend the guess.
+    assert wrong_old_response.status_code == 400
 
     # Step 8.4: Login with old password in a fresh client returns 401
     fresh_client = client_factory()

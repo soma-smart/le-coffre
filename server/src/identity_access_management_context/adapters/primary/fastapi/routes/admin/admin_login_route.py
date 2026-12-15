@@ -10,6 +10,7 @@ from config import (
     get_jwt_refresh_token_expiration_seconds,
 )
 from identity_access_management_context.adapters.primary.fastapi.app_dependencies import (
+    get_client_ip,
     get_password_login_usecase,
 )
 from identity_access_management_context.application.commands import AdminLoginCommand
@@ -48,6 +49,7 @@ def admin_login(
     request: AdminLoginRequest,
     response: Response,
     usecase: PasswordLoginUseCase = Depends(get_password_login_usecase),
+    client_ip: str = Depends(get_client_ip),
 ):
     """
     Login an admin user.
@@ -61,6 +63,7 @@ def admin_login(
         command = AdminLoginCommand(
             email=request.email,
             password=request.password,
+            client_ip=client_ip,
         )
 
         result = usecase.execute(command)

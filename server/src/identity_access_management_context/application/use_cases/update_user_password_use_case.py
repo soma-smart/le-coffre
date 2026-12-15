@@ -1,9 +1,12 @@
+import logging
+
 from identity_access_management_context.application.commands import (
     UpdateUserPasswordCommand,
 )
 from identity_access_management_context.application.gateways import (
     AdminEventRepository,
     AuthSessionRepository,
+    LoginLockoutGateway,
     PasswordCredentialRecordRepository,
     PasswordHashingGateway,
     TokenCredentialRecordRepository,
@@ -17,13 +20,17 @@ from identity_access_management_context.application.services import (
     REVOCATION_REASON_PASSWORD_CHANGED,
     ExtensionRevocationRecordingService,
 )
+from identity_access_management_context.domain.events import LoginAttemptsSlowedEvent
 from identity_access_management_context.domain.exceptions import (
+    AccountLockedException,
     InvalidCredentialsException,
     UserNotFoundException,
 )
 from identity_access_management_context.domain.value_objects import RawPassword
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
+
+logger = logging.getLogger(__name__)
 
 
 class UpdateUserPasswordUseCase(TracedUseCase):
@@ -38,6 +45,7 @@ class UpdateUserPasswordUseCase(TracedUseCase):
         token_credential_record_repository: TokenCredentialRecordRepository,
         event_publisher: DomainEventPublisher,
         admin_event_repository: AdminEventRepository,
+        login_lockout_gateway: LoginLockoutGateway,
     ):
         self.password_credential_record_repository = password_credential_record_repository
         self.password_hashing_gateway = password_hashing_gateway
@@ -48,25 +56,43 @@ class UpdateUserPasswordUseCase(TracedUseCase):
         self._token_credential_record_repository = token_credential_record_repository
         self._event_publisher = event_publisher
         self._admin_event_repository = admin_event_repository
+        self._login_lockout_gateway = login_lockout_gateway
 
     def execute(self, command: UpdateUserPasswordCommand) -> UpdateUserPasswordResponse:
         credential_records = self.password_credential_record_repository.list_by_principal_id(command.user_id)
         if not credential_records:
             raise UserNotFoundException(command.user_id)
 
-        # A user may hold several passwords: the old one names which to change.
-        credential_record = next(
-            (
-                credential_record
-                for credential_record in credential_records
-                if self.password_hashing_gateway.verify(command.old_password, credential_record.password_hash)
-            ),
-            None,
+        # Checking the current password is a password guess like a login, so it
+        # draws on the same counters. One attempt here tries every password the
+        # user holds, hence one count per login email, all or none.
+        emails = sorted({record.email for record in credential_records})
+        decision = self._login_lockout_gateway.register_attempt(
+            emails, command.client_ip, self.time_provider.get_current_time()
         )
-        if credential_record is None:
-            raise InvalidCredentialsException("Invalid old password")
+        if decision.retry_after_seconds is not None:
+            raise AccountLockedException(retry_after_seconds=decision.retry_after_seconds)
 
-        # Checked after the old password so a wrong current password still answers 401
+        # A user may hold several passwords: the old one names which to change.
+        try:
+            credential_record = next(
+                (
+                    credential_record
+                    for credential_record in credential_records
+                    if self.password_hashing_gateway.verify(command.old_password, credential_record.password_hash)
+                ),
+                None,
+            )
+        except Exception:
+            # Not a wrong password: the attempt still counts, but warns no one.
+            self._try_record_unchecked_attempt(decision.attempt_id)
+            raise
+        if credential_record is None:
+            self._try_record_failed_attempt(decision.attempt_id)
+            raise InvalidCredentialsException("Invalid old password")
+        self._try_record_successful_attempt(decision.attempt_id)
+
+        # Checked after the old password so a wrong current password still answers 400
         # rather than leaking policy feedback first.
         new_password = RawPassword(command.new_password)
 
@@ -127,3 +153,34 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             access_token=access_token.value,
             refresh_token=refresh_token.value,
         )
+
+    def _try_record_successful_attempt(self, attempt_id: int | None) -> None:
+        """Clear the attempt counters; swallow outages so a counter blip does not fail a verified change."""
+        if attempt_id is None:
+            return
+        try:
+            self._login_lockout_gateway.record_successful_login(attempt_id)
+        except Exception:  # noqa: BLE001 - availability over strict counter consistency here
+            logger.error("Lockout counter reset failed after a verified current password", exc_info=True)
+
+    def _try_record_failed_attempt(self, attempt_id: int | None) -> None:
+        """Report the failure and announce a slowdown it confirms; never masks the refusal."""
+        if attempt_id is None:
+            return
+        try:
+            confirmed = self._login_lockout_gateway.record_failed_login(attempt_id)
+        except Exception:  # noqa: BLE001 - the refusal must surface, not a counter outage
+            logger.error("Lockout counter update failed after a wrong current password", exc_info=True)
+            return
+        if confirmed:
+            # Every email here is this user's, and the warning goes to the user: once is enough.
+            self._event_publisher.publish(LoginAttemptsSlowedEvent(email=confirmed[0]))
+
+    def _try_record_unchecked_attempt(self, attempt_id: int | None) -> None:
+        """Settle an attempt whose password went unchecked; never masks the error being raised."""
+        if attempt_id is None:
+            return
+        try:
+            self._login_lockout_gateway.record_unchecked_attempt(attempt_id)
+        except Exception:  # noqa: BLE001 - the error must surface, not a counter outage
+            logger.error("Lockout counter update failed on an unchecked current password", exc_info=True)

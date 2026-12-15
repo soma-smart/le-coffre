@@ -6,6 +6,7 @@ from identity_access_management_context.application.gateways import (
     AuthSessionRepository,
     GroupMemberRepository,
     GroupRepository,
+    GroupUsageGateway,
     OneTimeLinkRevocationGateway,
     TokenCredentialRecordRepository,
     UserEventRepository,
@@ -18,7 +19,10 @@ from identity_access_management_context.application.services import (
 )
 from identity_access_management_context.domain.entities import Group, PersonalGroup
 from identity_access_management_context.domain.events import UserDeletedEvent
-from identity_access_management_context.domain.exceptions import UserNotFoundError
+from identity_access_management_context.domain.exceptions import (
+    CannotDeleteSoleOwnerOfUsedGroupsException,
+    UserNotFoundError,
+)
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 from shared_kernel.domain.services import AdminPermissionChecker
@@ -40,6 +44,7 @@ class DeleteUserUseCase(TracedUseCase):
         time_provider: TimeGateway,
         auth_session_repository: AuthSessionRepository,
         service_account_revocation_service: ServiceAccountRevocationService,
+        group_usage_gateway: GroupUsageGateway,
     ):
         self.user_repository = user_repository
         self.group_repository = group_repository
@@ -52,6 +57,7 @@ class DeleteUserUseCase(TracedUseCase):
         self._time_provider = time_provider
         self._auth_session_repository = auth_session_repository
         self._service_account_revocation_service = service_account_revocation_service
+        self._group_usage_gateway = group_usage_gateway
 
     def execute(self, command: DeleteUserCommand) -> None:
         AdminPermissionChecker().ensure_admin(command.requesting_user, "delete users")
@@ -62,6 +68,21 @@ class DeleteUserUseCase(TracedUseCase):
         # with no token, that its owners cannot renew.
         if self.user_repository.get_by_id(user_id) is None:
             raise UserNotFoundError(user_id)
+
+        orphaned_groups = [
+            group
+            for group in self.group_repository.get_all()
+            if not group.is_personal
+            and self.group_member_repository.is_owner(group.id, user_id)
+            and self.group_member_repository.count_owners(group.id) == 1
+        ]
+        # A group still in use would lose its passwords along with its last owner,
+        # so the admin hands it to another owner first. Refused before any side effect.
+        still_used = sorted(
+            group.name for group in orphaned_groups if self._group_usage_gateway.is_group_used(group.id)
+        )
+        if still_used:
+            raise CannotDeleteSoleOwnerOfUsedGroupsException(user_id, still_used)
 
         # Cut the user's one-time links first. They grant anonymous reads that
         # outlive the account: a link on a password owned by a shared group stays
@@ -99,14 +120,6 @@ class DeleteUserUseCase(TracedUseCase):
 
         personal_group = self.group_repository.get_by_principal_id(user_id)
         personal_group_id = personal_group.id if personal_group else None
-
-        orphaned_groups = [
-            group
-            for group in self.group_repository.get_all()
-            if not group.is_personal
-            and self.group_member_repository.is_owner(group.id, user_id)
-            and self.group_member_repository.count_owners(group.id) == 1
-        ]
 
         # Revoke the service accounts of every group about to go
         doomed_groups: list[Group | PersonalGroup] = list(orphaned_groups)

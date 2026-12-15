@@ -9,6 +9,7 @@ from config import (
     get_jwt_refresh_token_expiration_seconds,
 )
 from identity_access_management_context.adapters.primary.fastapi.app_dependencies import (
+    get_client_ip,
     get_update_user_password_usecase,
 )
 from identity_access_management_context.application.commands import (
@@ -18,6 +19,7 @@ from identity_access_management_context.application.use_cases import (
     UpdateUserPasswordUseCase,
 )
 from identity_access_management_context.domain.exceptions import (
+    AccountLockedException,
     IdentityAccessManagementDomainError,
     InvalidCredentialsException,
     UserNotFoundException,
@@ -43,6 +45,7 @@ def update_user_password(
     response: Response,
     current_user: ValidatedUser = Depends(get_current_user),
     usecase: UpdateUserPasswordUseCase = Depends(get_update_user_password_usecase),
+    client_ip: str = Depends(get_client_ip),
 ):
     """
     Update the authenticated user's password.
@@ -54,7 +57,9 @@ def update_user_password(
     Returns status code 204 (No Content) on successful password update.
 
     Raises:
-    - 401: If old password is incorrect
+    - 400: If old password is incorrect. Not 401: the session is valid, and a 401 would
+      make the client refresh it and send the same guess again
+    - 429: Too many attempts at the current password; Retry-After gives the wait in seconds
     - 404: If user not found
     """
     try:
@@ -62,6 +67,7 @@ def update_user_password(
             user_id=current_user.user_id,
             old_password=request.old_password,
             new_password=request.new_password,
+            client_ip=client_ip,
         )
         result = usecase.execute(command)
 
@@ -91,8 +97,14 @@ def update_user_password(
             max_age=get_jwt_access_token_expiration_seconds(),
         )
 
+    except AccountLockedException as e:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many attempts",
+            headers={"Retry-After": str(e.retry_after_seconds)},
+        ) from e
     except InvalidCredentialsException as e:
-        raise HTTPException(status_code=401, detail=str(e)) from e
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except UserNotFoundException as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except IdentityAccessManagementDomainError as e:
