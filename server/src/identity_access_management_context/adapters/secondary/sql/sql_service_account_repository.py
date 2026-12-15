@@ -4,8 +4,9 @@ from typing import override
 from uuid import UUID
 
 from sqlalchemy import or_
-from sqlmodel import Session, select, update
+from sqlmodel import Session, func, select, update
 
+from identity_access_management_context.adapters.secondary.sql.model.group_model import GroupTable
 from identity_access_management_context.adapters.secondary.sql.model.principal_model import (
     PrincipalKind,
     PrincipalTable,
@@ -72,6 +73,17 @@ class SqlServiceAccountRepository(SQLBaseRepository, ServiceAccountRepository):
         query = select(ServiceAccountPrincipalTable).where(ServiceAccountPrincipalTable.group_id.in_(group_ids))  # type: ignore[attr-defined]
         rows = self._session.exec(query).all()
         return [self._to_entity(row) for row in rows]
+
+    @override
+    def count_active_for_update(self, group_id: UUID) -> int:
+        # The group row, not the account rows: with no active account yet there would be nothing to lock.
+        # SQLite ignores FOR UPDATE; the guarantee holds on PostgreSQL.
+        self._session.exec(select(GroupTable.id).where(GroupTable.id == group_id).with_for_update()).first()
+        statement = select(func.count()).where(
+            ServiceAccountPrincipalTable.group_id == group_id,
+            ServiceAccountPrincipalTable.revoked_at.is_(None),  # type: ignore[union-attr]
+        )
+        return self._session.exec(statement).one()
 
     @override
     def record_use(self, service_account_id: UUID, now: datetime) -> None:
