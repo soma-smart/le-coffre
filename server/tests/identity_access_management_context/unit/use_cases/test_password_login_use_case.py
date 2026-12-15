@@ -465,6 +465,41 @@ def test_given_the_attempt_that_starts_a_slowdown_when_logging_in_should_announc
     assert announced.email == "target@lecoffre.com"
 
 
+def test_given_the_attempt_that_starts_a_slowdown_when_it_is_spelled_differently_should_announce_the_counted_email(
+    use_case: PasswordLoginUseCase,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    event_publisher: FakeDomainEventPublisher,
+):
+    login_lockout_gateway.trip_slowdown_on_next_attempt()
+
+    with pytest.raises(AdminNotFoundException):
+        use_case.execute(AdminLoginCommand(email=" Target@LeCoffre.com ", password="guess"))
+
+    (announced,) = event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent)
+    assert announced.email == "target@lecoffre.com"
+
+
+def test_given_the_attempt_that_starts_a_slowdown_when_the_password_is_right_should_not_announce_it(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    event_publisher: FakeDomainEventPublisher,
+):
+    user_id = UUID("7d742e0e-bb76-4728-83ef-8d546d7c62e5")
+    email = "admin@lecoffre.com"
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=user_id, email=email, password_hash=b"hashed(secure123!)")
+    )
+    user_repository.save(User(id=user_id, username="admin", email=email, name="Admin User", roles=[ADMIN_ROLE]))
+    login_lockout_gateway.trip_slowdown_on_next_attempt()
+
+    use_case.execute(AdminLoginCommand(email=email, password="secure123!"))
+
+    assert event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent) == []
+    assert login_lockout_gateway.successful_login_calls == [(email, "unknown")]
+
+
 # ── Constant-time password verification (timing-attack mitigation) ──────
 #
 # When a user is not found, we still call bcrypt.verify() with a pre-computed

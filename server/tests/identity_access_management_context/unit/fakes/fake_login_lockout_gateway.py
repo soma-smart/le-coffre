@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 
 from identity_access_management_context.application.gateways import (
@@ -26,14 +27,16 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
         self._trip_next = False
         self._record_successful_raises: Exception | None = None
 
-    def register_attempt(self, email: str, client_ip: str, now: datetime) -> LoginAttemptDecision:
-        refusal = self._refusals.get(_normalize_email(email))
-        if refusal is not None:
-            return refusal
-        self.attempts.append((_normalize_email(email), client_ip))
+    def register_attempt(self, emails: Sequence[str], client_ip: str, now: datetime) -> LoginAttemptDecision:
+        keys = sorted({_normalize_email(email) for email in emails})
+        for key in keys:
+            refusal = self._refusals.get(key)
+            if refusal is not None:
+                return refusal
+        self.attempts.extend((key, client_ip) for key in keys)
         if self._trip_next:
             self._trip_next = False
-            return LoginAttemptDecision(tripped_slowdown=True)
+            return LoginAttemptDecision(slowdown_started_for=tuple(keys))
         return LoginAttemptDecision()
 
     def record_successful_login(self, email: str, client_ip: str) -> None:

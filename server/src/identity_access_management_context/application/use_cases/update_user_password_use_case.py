@@ -61,9 +61,13 @@ class UpdateUserPasswordUseCase(TracedUseCase):
 
         # Checking the current password is a password guess like a login, so it
         # draws on the same counters. One attempt here tries every password the
-        # user holds, hence one count per login email.
+        # user holds, hence one count per login email, all or none.
         emails = sorted({record.email for record in credential_records})
-        self._register_attempts(emails, command.client_ip)
+        decision = self._login_lockout_gateway.register_attempt(
+            emails, command.client_ip, self.time_provider.get_current_time()
+        )
+        if decision.retry_after_seconds is not None:
+            raise AccountLockedException(retry_after_seconds=decision.retry_after_seconds)
 
         # A user may hold several passwords: the old one names which to change.
         credential_record = next(
@@ -75,11 +79,13 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             None,
         )
         if credential_record is None:
+            for email in decision.slowdown_started_for:
+                self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
             raise InvalidCredentialsException("Invalid old password")
         for email in emails:
             self._login_lockout_gateway.record_successful_login(email, command.client_ip)
 
-        # Checked after the old password so a wrong current password still answers 401
+        # Checked after the old password so a wrong current password still answers 400
         # rather than leaking policy feedback first.
         new_password = RawPassword(command.new_password)
 
@@ -140,14 +146,3 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             access_token=access_token.value,
             refresh_token=refresh_token.value,
         )
-
-    def _register_attempts(self, emails: list[str], client_ip: str) -> None:
-        now = self.time_provider.get_current_time()
-        retry_after = 0
-        for email in emails:
-            decision = self._login_lockout_gateway.register_attempt(email, client_ip, now)
-            if decision.tripped_slowdown:
-                self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
-            retry_after = max(retry_after, decision.retry_after_seconds or 0)
-        if retry_after:
-            raise AccountLockedException(retry_after_seconds=retry_after)

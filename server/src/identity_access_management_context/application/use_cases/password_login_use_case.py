@@ -69,9 +69,7 @@ class PasswordLoginUseCase(TracedUseCase):
         # account state. The attempt is counted here too, as a failure until
         # the password proves right: checking and counting in one step is what
         # keeps parallel requests from all passing before the first is recorded.
-        decision = self._login_lockout_gateway.register_attempt(command.email, command.client_ip, now)
-        if decision.tripped_slowdown:
-            self._event_publisher.publish(LoginAttemptsSlowedEvent(email=command.email))
+        decision = self._login_lockout_gateway.register_attempt([command.email], command.client_ip, now)
         if decision.retry_after_seconds is not None:
             reason = "Too many attempts" if decision.slowed_down else "Account locked"
             logger.warning("Login blocked for email=%s reason='%s'", command.email, reason)
@@ -98,6 +96,9 @@ class PasswordLoginUseCase(TracedUseCase):
                     raise UnknownCredentialError()
                 return principal
             except CredentialAuthenticationError as error:
+                # Announced only now: a right password takes its attempt back.
+                for email in decision.slowdown_started_for:
+                    self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
                 reason = FAILURE_REASONS.get(type(error), "Authentication failed")
                 logger.warning("Login failed for email=%s reason='%s'", command.email, reason)
                 event = AdminLoginFailedEvent(email=command.email, reason=reason)

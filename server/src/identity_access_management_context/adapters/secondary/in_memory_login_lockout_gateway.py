@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -36,6 +37,9 @@ class _EmailEntry:
     failures: int = 0
     next_allowed_at: datetime | None = None
     tripped: bool = False
+    # Kept so a success can take back its own attempt, counted as a failure until then.
+    previous_next_allowed_at: datetime | None = None
+    last_attempt_tripped: bool = False
 
 
 def _normalize_email(email: str) -> str:
@@ -71,35 +75,40 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
         self._next_sweep_at: datetime | None = None
         self._lock = threading.Lock()
 
-    def register_attempt(self, email: str, client_ip: str, now: datetime) -> LoginAttemptDecision:
-        key = _normalize_email(email)
+    def register_attempt(self, emails: Sequence[str], client_ip: str, now: datetime) -> LoginAttemptDecision:
+        keys = sorted({_normalize_email(email) for email in emails})
         with self._lock:
             self._sweep_if_crowded(now)
 
-            pair = self._live_pair((key, client_ip), now)
-            if pair is not None and pair.locked_until is not None:
-                return LoginAttemptDecision(retry_after_seconds=_seconds_until(pair.locked_until, now))
+            pairs = {key: self._live_pair((key, client_ip), now) for key in keys}
+            email_entries = {key: self._live_email(key, now) for key in keys}
+            refusals = [
+                refusal for key in keys if (refusal := self._refusal(pairs[key], email_entries[key], now)) is not None
+            ]
+            if refusals:
+                return max(refusals, key=lambda refusal: refusal.retry_after_seconds or 0)
 
-            email_entry = self._live_email(key, now)
-            if (
-                email_entry is not None
-                and email_entry.next_allowed_at is not None
-                and email_entry.next_allowed_at > now
-            ):
-                return LoginAttemptDecision(
-                    retry_after_seconds=_seconds_until(email_entry.next_allowed_at, now), slowed_down=True
-                )
-
-            self._count_on_pair((key, client_ip), pair, now)
-            return LoginAttemptDecision(tripped_slowdown=self._count_on_email(key, email_entry, now))
+            for key in keys:
+                self._count_on_pair((key, client_ip), pairs[key], now)
+            started = tuple(key for key in keys if self._count_on_email(key, email_entries[key], now))
+            return LoginAttemptDecision(slowdown_started_for=started)
 
     def record_successful_login(self, email: str, client_ip: str) -> None:
         key = _normalize_email(email)
         with self._lock:
             self._pairs.pop((key, client_ip), None)
             email_entry = self._emails.get(key)
-            if email_entry is not None:
-                email_entry.failures = max(0, email_entry.failures - 1)
+            if email_entry is None:
+                return
+            email_entry.failures = max(0, email_entry.failures - 1)
+            if email_entry.failures < self._slowdown_threshold:
+                email_entry.next_allowed_at = None
+            else:
+                email_entry.next_allowed_at = email_entry.previous_next_allowed_at
+            if email_entry.last_attempt_tripped:
+                # Its holder was not told yet: that waits for a failure.
+                email_entry.tripped = False
+                email_entry.last_attempt_tripped = False
 
     def tracked_entry_count(self) -> int:
         with self._lock:
@@ -126,6 +135,18 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
             return None
         return email_entry
 
+    @staticmethod
+    def _refusal(
+        pair: _PairEntry | None, email_entry: _EmailEntry | None, now: datetime
+    ) -> LoginAttemptDecision | None:
+        if pair is not None and pair.locked_until is not None:
+            return LoginAttemptDecision(retry_after_seconds=_seconds_until(pair.locked_until, now))
+        if email_entry is not None and email_entry.next_allowed_at is not None and email_entry.next_allowed_at > now:
+            return LoginAttemptDecision(
+                retry_after_seconds=_seconds_until(email_entry.next_allowed_at, now), slowed_down=True
+            )
+        return None
+
     def _count_on_pair(self, key: tuple[str, str], pair: _PairEntry | None, now: datetime) -> None:
         if pair is None:
             pair = self._pairs[key] = _PairEntry(last_attempt=now)
@@ -143,6 +164,8 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
             email_entry = self._emails[key] = _EmailEntry(last_attempt=now)
         email_entry.last_attempt = now
         email_entry.failures += 1
+        email_entry.previous_next_allowed_at = email_entry.next_allowed_at
+        email_entry.last_attempt_tripped = False
         beyond = email_entry.failures - self._slowdown_threshold
         if beyond < 0:
             return False
@@ -152,6 +175,7 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
         if email_entry.tripped:
             return False
         email_entry.tripped = True
+        email_entry.last_attempt_tripped = True
         return True
 
     # ── Memory ─────────────────────────────────────────────────────────

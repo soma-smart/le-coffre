@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -9,14 +10,14 @@ class LoginAttemptDecision:
 
     ``retry_after_seconds`` is set when the attempt is refused, and is then
     always ``>= 1``. ``slowed_down`` tells a refusal of the email-wide
-    slowdown from the lock on one address. ``tripped_slowdown`` marks the one
-    attempt that started a slowdown, so its holder is told once, not on every
-    later attempt.
+    slowdown from the lock on one address. ``slowdown_started_for`` lists the
+    emails, normalized, whose slowdown this attempt started: their holders are
+    told once the attempt proves to be a failure, and only then.
     """
 
     retry_after_seconds: int | None = None
     slowed_down: bool = False
-    tripped_slowdown: bool = False
+    slowdown_started_for: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.retry_after_seconds is not None and self.retry_after_seconds < 1:
@@ -40,15 +41,16 @@ class LoginLockoutGateway(Protocol):
     so this gateway never reads the clock itself.
     """
 
-    def register_attempt(self, email: str, client_ip: str, now: datetime) -> LoginAttemptDecision:
-        """Decide on an attempt and, unless refused, count it as a failure.
+    def register_attempt(self, emails: Sequence[str], client_ip: str, now: datetime) -> LoginAttemptDecision:
+        """Decide on one attempt covering these emails and, unless refused, count it as a failure for each.
 
         Checking and counting are one atomic step: concurrent attempts cannot
-        all pass the check before the first failure is recorded. A refused
-        attempt is not counted, so retrying early never extends the wait.
+        all pass the check before the first failure is recorded. The attempt
+        is refused as soon as one email refuses it, and is then counted for
+        none, so retrying early never extends the wait.
         """
         ...
 
     def record_successful_login(self, email: str, client_ip: str) -> None:
-        """Clear this address's count for the email and take the attempt back from the email-wide count."""
+        """Clear this address's count for the email and take the attempt back from the email-wide slowdown."""
         ...
