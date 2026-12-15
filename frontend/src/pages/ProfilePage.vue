@@ -7,7 +7,7 @@ import { usePrimeVue } from 'primevue/config'
 import { logout } from '@/utils/logout'
 import MainLayout from '../layouts/MainLayout.vue'
 import type { User } from '@/domain/user/User'
-import { UserDomainError } from '@/domain/user/errors'
+import { TooManyPasswordAttemptsError, UserDomainError } from '@/domain/user/errors'
 import { useContainer } from '@/plugins/container'
 import { PREFERENCE_KEYS } from '@/domain/preferences/Preference'
 import {
@@ -208,6 +208,18 @@ const updatePassword = async () => {
     showPasswordDialog.value = false
     resetPasswordForm()
   } catch (err: unknown) {
+    if (err instanceof TooManyPasswordAttemptsError) {
+      toast.add({
+        severity: 'warn',
+        summary: t('common.rateLimitedSummary'),
+        detail:
+          err.retryAfterSeconds > 0
+            ? t('common.rateLimitedDetailWithSeconds', { seconds: err.retryAfterSeconds })
+            : t('common.rateLimitedDetail'),
+        life: 5000,
+      })
+      return
+    }
     console.error('Error updating password:', err)
     // UserDomainError/Error messages come from the backend or an unknown
     // failure — not ours to translate. Only our own fallback text is.

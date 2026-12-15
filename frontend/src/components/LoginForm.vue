@@ -56,7 +56,7 @@ const loading = ref(false)
 // ── Rate limit / lockout countdown ─────────────────────────────
 // Two reasons share the same countdown machinery:
 //   - 'rate-limited'   → the global per-IP quota was hit (429).
-//   - 'account-locked' → per-email lockout after too many failed logins (401 + Retry-After).
+//   - 'account-locked' → lockout of this email after too many failed logins (401 + Retry-After).
 type CountdownReason = 'rate-limited' | 'account-locked'
 
 const rateLimitCountdown = ref(0)
@@ -87,7 +87,7 @@ const onRateLimited = (event: Event) => {
   }, 1000)
 }
 
-// Account lockout is per-email on the server; a global per-IP rate limit
+// Account lockout is per email (and address) on the server; a global per-IP rate limit
 // is not. When the user edits the email field we clear the countdown only
 // on the account-locked path — the new email might not be locked at all.
 // If it is, the next submission will re-arm the countdown from the response.

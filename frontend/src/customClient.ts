@@ -201,7 +201,7 @@ client.interceptors.error.use(async (error: unknown, response: Response | undefi
 
     // Dispatch a custom event so components can react (e.g. LoginForm countdown).
     // reason=rate-limited signals the global per-IP quota was hit, distinct
-    // from reason=account-locked which is per-email after repeated failed logins.
+    // from reason=account-locked, which locks one email after repeated failed logins.
     window.dispatchEvent(
       new CustomEvent('rate-limited', {
         detail: { retryAfter: seconds, reason: 'rate-limited' },

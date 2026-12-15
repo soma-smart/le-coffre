@@ -1,5 +1,4 @@
 import logging
-from datetime import datetime
 
 from identity_access_management_context.application.commands import AdminLoginCommand
 from identity_access_management_context.application.gateways import (
@@ -16,6 +15,7 @@ from identity_access_management_context.domain.entities import User
 from identity_access_management_context.domain.events import (
     AdminLoginEvent,
     AdminLoginFailedEvent,
+    LoginAttemptsSlowedEvent,
 )
 from identity_access_management_context.domain.exceptions import (
     AccountLockedException,
@@ -65,22 +65,25 @@ class PasswordLoginUseCase(TracedUseCase):
         email = EmailAddress(command.email).value
         now = self._time_provider.get_current_time()
 
-        # Gate on lockout BEFORE touching the repository or bcrypt — a locked
-        # account's latency must match any other 401 so the response time does
-        # not leak account state.
-        lockout_status = self._login_lockout_gateway.is_locked(email, now)
-        if lockout_status is not None:
-            logger.warning("Login blocked for email=%s reason='Account locked'", email)
-            event = AdminLoginFailedEvent(email=email, reason="Account locked")
+        # Gate BEFORE touching the repository or bcrypt: a refused attempt's
+        # latency must match any other 401 so the response time does not leak
+        # account state. The attempt is counted here too, as a failure until
+        # the password proves right: checking and counting in one step is what
+        # keeps parallel requests from all passing before the first is recorded.
+        decision = self._login_lockout_gateway.register_attempt([email], command.client_ip, now)
+        if decision.retry_after_seconds is not None:
+            reason = "Too many attempts" if decision.slowed_down else "Account locked"
+            logger.warning("Login blocked for email=%s reason='%s'", email, reason)
+            event = AdminLoginFailedEvent(email=email, reason=reason)
             self._event_publisher.publish(event)
             self._admin_event_repository.append_event(
                 event_id=event.event_id,
                 event_type=type(event).__name__,
                 occurred_on=event.occurred_on,
                 actor_principal_id=None,
-                event_data={"email": email, "reason": "Account locked"},
+                event_data={"email": email, "reason": reason},
             )
-            raise AccountLockedException(retry_after_seconds=lockout_status.retry_after_seconds)
+            raise AccountLockedException(retry_after_seconds=decision.retry_after_seconds)
 
         # DB reads and bcrypt verification are synchronous and blocking — run
         # them in a thread pool to avoid starving the event loop.
@@ -105,7 +108,6 @@ class PasswordLoginUseCase(TracedUseCase):
                     actor_principal_id=None,
                     event_data={"email": email, "reason": reason},
                 )
-                self._try_record_failed_login(email, now)
                 if isinstance(error, RejectedCredentialError):
                     raise InvalidCredentialsException("Invalid credentials") from error
                 # An orphaned credential answers exactly like an unknown email, so the
@@ -113,10 +115,17 @@ class PasswordLoginUseCase(TracedUseCase):
                 # reason stays distinct so an operator can still spot the leftover row.
                 raise AdminNotFoundException("User not found") from error
 
-        user = _lookup_and_verify()
+        try:
+            user = _lookup_and_verify()
+        except (InvalidCredentialsException, AdminNotFoundException):
+            self._try_record_failed_login(decision.attempt_id)
+            raise
+        except Exception:
+            # Not a wrong password: the attempt still counts, but warns no one.
+            self._try_record_unchecked_attempt(decision.attempt_id)
+            raise
 
-        # The credential was found by this email, so it is the one it holds.
-        self._try_record_successful_login(email)
+        self._try_record_successful_login(decision.attempt_id, email)
 
         token = self._token_gateway.generate_token(
             principal_id=user.id,
@@ -154,31 +163,33 @@ class PasswordLoginUseCase(TracedUseCase):
             email=email,
         )
 
-    def _try_record_failed_login(self, email: str, now: datetime) -> None:
-        """Increment the lockout counter, swallowing gateway outages.
-
-        A broken counter write (future SQL/Redis adapter under load) must not
-        replace the InvalidCredentialsException/AdminNotFoundException the
-        route maps to 401: otherwise the attacker sees a 500 that leaks
-        "brute-force defense is down", and the counter outage would become an
-        enumeration oracle. The per-IP auth-route floor in RateLimitMiddleware
-        still caps total attempts per IP even when this counter is unavailable.
-        """
+    def _try_record_failed_login(self, attempt_id: int | None) -> None:
+        """Report the failure and announce a slowdown it confirms; never masks the error being raised."""
+        if attempt_id is None:
+            return
         try:
-            self._login_lockout_gateway.record_failed_login(email, now)
-        except Exception:  # noqa: BLE001 - fail-closed to the route's 401 mapping, alert ops via ERROR
-            logger.error(
-                "Lockout counter write failed on record_failed_login for email=%s; "
-                "brute-force defense is degraded for this request. The /auth/login "
-                "auth-route floor (per-IP) still caps attempts.",
-                email,
-                exc_info=True,
-            )
+            confirmed = self._login_lockout_gateway.record_failed_login(attempt_id)
+        except Exception:  # noqa: BLE001 - the login error must surface, not a counter outage
+            logger.error("Lockout counter update failed on record_failed_login", exc_info=True)
+            return
+        for email in confirmed:
+            self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
 
-    def _try_record_successful_login(self, email: str) -> None:
+    def _try_record_unchecked_attempt(self, attempt_id: int | None) -> None:
+        """Settle an attempt whose password went unchecked; never masks the error being raised."""
+        if attempt_id is None:
+            return
+        try:
+            self._login_lockout_gateway.record_unchecked_attempt(attempt_id)
+        except Exception:  # noqa: BLE001 - the login error must surface, not a counter outage
+            logger.error("Lockout counter update failed on record_unchecked_attempt", exc_info=True)
+
+    def _try_record_successful_login(self, attempt_id: int | None, email: str) -> None:
         """Clear the lockout counter; swallow outages so a counter blip doesn't gate token issuance."""
+        if attempt_id is None:
+            return
         try:
-            self._login_lockout_gateway.record_successful_login(email)
+            self._login_lockout_gateway.record_successful_login(attempt_id)
         except Exception:  # noqa: BLE001 - availability over strict counter consistency here
             logger.error(
                 "Lockout counter reset failed on record_successful_login for email=%s; "

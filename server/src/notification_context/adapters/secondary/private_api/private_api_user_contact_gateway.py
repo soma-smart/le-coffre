@@ -16,3 +16,9 @@ class PrivateApiUserContactGateway(UserContactGateway):
         if info is None:
             return None
         return UserContact(email=info.email, display_name=info.display_name)
+
+    def get_login_slowdown_recipient(self, email: str) -> UserContact | None:
+        info = self._user_contact_info_api.get_password_login_contact(email)
+        if info is None:
+            return None
+        return UserContact(email=info.email, display_name=info.display_name)

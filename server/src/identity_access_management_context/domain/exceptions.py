@@ -89,7 +89,7 @@ class AccountLockedException(AuthenticationDomainError):
 
     Carries ``retry_after_seconds`` as a typed attribute so the route can emit
     the ``Retry-After`` header. Domain layer stays import-pure — the caller
-    (use case) bridges from the application-layer ``LockoutStatus`` value
+    (use case) bridges from the application-layer ``LoginAttemptDecision`` value
     object, which owns the positivity invariant.
     """
 
