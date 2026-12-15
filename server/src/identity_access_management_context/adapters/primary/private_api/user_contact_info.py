@@ -40,9 +40,12 @@ class UserContactInfoApi:
             return UserContactInfo(user_id=user.id, email=user.email, display_name=user.name)
 
     def get_password_login_contact(self, email: str) -> UserContactInfo | None:
-        """The user who signs in with a password under this email, or None when no password login uses it."""
+        """The user who signs in with a password under this email, or None when no password login uses it.
+
+        Matched without case or surrounding spaces, like the login attempt counters.
+        """
         with self._session_maker() as session:
-            credential_record = SqlPasswordCredentialRecordRepository(session).get_by_email(email)
+            credential_record = SqlPasswordCredentialRecordRepository(session).get_by_email_ignoring_case(email)
             if credential_record is None:
                 return None
             try:

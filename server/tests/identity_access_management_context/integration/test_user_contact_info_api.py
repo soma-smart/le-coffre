@@ -99,3 +99,19 @@ def test_given_an_email_without_a_password_login_should_return_nothing(database_
 
     assert _build_api(database_engine).get_password_login_contact("sso@example.com") is None
     assert _build_api(database_engine).get_password_login_contact("nobody@example.com") is None
+
+
+def test_given_an_email_spelled_differently_should_still_return_its_holder(
+    database_engine, sql_user_repository, sql_password_credential_record_repository
+):
+    # The attempt counters ignore case and spaces: the warning must reach whoever they counted for.
+    alice_id = uuid4()
+    sql_user_repository.save(User(id=alice_id, username="alice", email="Alice@Example.com", name="Alice", roles=[]))
+    sql_password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=alice_id, email="Alice@Example.com", password_hash=b"hash")
+    )
+
+    contact = _build_api(database_engine).get_password_login_contact(" alice@EXAMPLE.com ")
+
+    assert contact is not None
+    assert contact.user_id == alice_id

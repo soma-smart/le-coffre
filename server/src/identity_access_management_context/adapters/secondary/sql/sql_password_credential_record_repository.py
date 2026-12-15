@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlmodel import Session, and_, select
+from sqlmodel import Session, and_, func, select
 
 from identity_access_management_context.application.gateways import PasswordCredentialRecordRepository
 from identity_access_management_context.domain.entities import PasswordCredentialRecord
@@ -69,4 +69,8 @@ class SqlPasswordCredentialRecordRepository(SQLBaseRepository, PasswordCredentia
 
     def get_by_email(self, email: str) -> PasswordCredentialRecord | None:
         found = self._find_all(PasswordCredentialRecordTable.email == email)
+        return self._to_entity(*found[0]) if found else None
+
+    def get_by_email_ignoring_case(self, email: str) -> PasswordCredentialRecord | None:
+        found = self._find_all(func.lower(PasswordCredentialRecordTable.email) == email.strip().lower())
         return self._to_entity(*found[0]) if found else None
