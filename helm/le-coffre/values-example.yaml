@@ -147,7 +147,8 @@ config:
     lockoutSeconds: 300
     # Failed attempts on one email across all addresses before each further
     # attempt must wait, twice as long each time from 1 s. The account holder
-    # is emailed once when it starts. 0 disables.
+    # is emailed once when it starts. An address that signed in to the account
+    # in the last 30 days is spared it. 0 disables.
     emailSlowdownThreshold: 20
 
   # Service accounts.

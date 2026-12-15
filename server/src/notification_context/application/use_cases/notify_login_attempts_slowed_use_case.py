@@ -40,7 +40,8 @@ class NotifyLoginAttemptsSlowedUseCase(TracedUseCase):
         body = (
             f"Hello {contact.display_name},\n\n"
             "Many sign-in attempts with a wrong password were made on your Le Coffre account, "
-            "from several addresses. Further attempts are now slowed down; you can still sign in.\n\n"
+            "from several addresses. Further attempts are now slowed down, except from addresses "
+            "that recently signed in to your account.\n\n"
             "If this was not you, someone may be trying to guess your password. "
             "If it is weak or used elsewhere, change it from your profile:\n"
             f"{self._app_base_url}/profile"

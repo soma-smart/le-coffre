@@ -22,7 +22,9 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
 
     def __init__(self) -> None:
         self.attempts: list[tuple[str, str]] = []
+        # The (email, address) pairs of each attempt reported as a success.
         self.successful_login_calls: list[tuple[str, str]] = []
+        self._admitted: dict[int, list[tuple[str, str]]] = {}
         self._refusals: dict[str, LoginAttemptDecision] = {}
         self._trip_next = False
         self._record_successful_raises: Exception | None = None
@@ -33,16 +35,19 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
             refusal = self._refusals.get(key)
             if refusal is not None:
                 return refusal
-        self.attempts.extend((key, client_ip) for key in keys)
+        attempt_id = len(self._admitted) + 1
+        self._admitted[attempt_id] = [(key, client_ip) for key in keys]
+        self.attempts.extend(self._admitted[attempt_id])
+        started: tuple[str, ...] = ()
         if self._trip_next:
             self._trip_next = False
-            return LoginAttemptDecision(slowdown_started_for=tuple(keys))
-        return LoginAttemptDecision()
+            started = tuple(keys)
+        return LoginAttemptDecision(attempt_id=attempt_id, slowdown_started_for=started)
 
-    def record_successful_login(self, email: str, client_ip: str) -> None:
+    def record_successful_login(self, attempt_id: int) -> None:
         if self._record_successful_raises is not None:
             raise self._record_successful_raises
-        self.successful_login_calls.append((_normalize_email(email), client_ip))
+        self.successful_login_calls.extend(self._admitted[attempt_id])
 
     # ── Test-only helpers ──────────────────────────────────────────
 

@@ -1,3 +1,5 @@
+import logging
+
 from identity_access_management_context.application.commands import (
     UpdateUserPasswordCommand,
 )
@@ -27,6 +29,8 @@ from identity_access_management_context.domain.exceptions import (
 from identity_access_management_context.domain.value_objects import RawPassword
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
+
+logger = logging.getLogger(__name__)
 
 
 class UpdateUserPasswordUseCase(TracedUseCase):
@@ -82,8 +86,7 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             for email in decision.slowdown_started_for:
                 self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
             raise InvalidCredentialsException("Invalid old password")
-        for email in emails:
-            self._login_lockout_gateway.record_successful_login(email, command.client_ip)
+        self._try_record_successful_attempt(decision.attempt_id)
 
         # Checked after the old password so a wrong current password still answers 400
         # rather than leaking policy feedback first.
@@ -146,3 +149,12 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             access_token=access_token.value,
             refresh_token=refresh_token.value,
         )
+
+    def _try_record_successful_attempt(self, attempt_id: int | None) -> None:
+        """Clear the attempt counters; swallow outages so a counter blip does not fail a verified change."""
+        if attempt_id is None:
+            return
+        try:
+            self._login_lockout_gateway.record_successful_login(attempt_id)
+        except Exception:  # noqa: BLE001 - availability over strict counter consistency here
+            logger.error("Lockout counter reset failed after a verified current password", exc_info=True)

@@ -1,12 +1,14 @@
 """In-memory login throttling, per (email, address) and per email.
 
-State is process-local and not persisted: one uvicorn worker, one replica.
+State is process-local and not persisted: one uvicorn worker, one replica. A
+restart forgets the counts, and the addresses known to have signed in.
 The current time is passed in by the caller rather than read here, so the
 adapter stays testable without monkeypatching the clock.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import threading
 from collections.abc import Sequence
@@ -20,6 +22,10 @@ from identity_access_management_context.application.gateways import (
 
 # A count nobody touched for this long is forgotten, and its entry can be swept.
 IDLE_RESET = timedelta(hours=1)
+# An address that signed in to an account is spared that account's slowdown for this long.
+KNOWN_ADDRESS_TTL = timedelta(days=30)
+# An admitted attempt not reported as a success within this delay was a failure.
+PENDING_TTL = timedelta(minutes=5)
 DEFAULT_MAX_ENTRIES = 10_000
 SWEEP_INTERVAL = timedelta(minutes=1)
 
@@ -38,8 +44,17 @@ class _EmailEntry:
     next_allowed_at: datetime | None = None
     tripped: bool = False
     # Kept so a success can take back its own attempt, counted as a failure until then.
+    last_attempt_id: int | None = None
     previous_next_allowed_at: datetime | None = None
-    last_attempt_tripped: bool = False
+
+
+@dataclass(frozen=True)
+class _PendingAttempt:
+    client_ip: str
+    registered_at: datetime
+    emails: tuple[str, ...]
+    counted_on_email: tuple[str, ...]
+    started_slowdown: tuple[str, ...]
 
 
 def _normalize_email(email: str) -> str:
@@ -72,6 +87,9 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
         self._max_entries = max_entries
         self._pairs: dict[tuple[str, str], _PairEntry] = {}
         self._emails: dict[str, _EmailEntry] = {}
+        self._known_until: dict[tuple[str, str], datetime] = {}
+        self._pending: dict[int, _PendingAttempt] = {}
+        self._attempt_ids = itertools.count(1)
         self._next_sweep_at: datetime | None = None
         self._lock = threading.Lock()
 
@@ -79,40 +97,48 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
         keys = sorted({_normalize_email(email) for email in emails})
         with self._lock:
             self._sweep_if_crowded(now)
+            self._drop_settled_attempts(now)
 
             pairs = {key: self._live_pair((key, client_ip), now) for key in keys}
-            email_entries = {key: self._live_email(key, now) for key in keys}
+            # A known address is spared the slowdown: it neither waits for it nor feeds it.
+            slowed_keys = [key for key in keys if not self._is_known((key, client_ip), now)]
+            email_entries = {key: self._live_email(key, now) for key in slowed_keys}
             refusals = [
-                refusal for key in keys if (refusal := self._refusal(pairs[key], email_entries[key], now)) is not None
+                refusal
+                for key in keys
+                if (refusal := self._refusal(pairs[key], email_entries.get(key), now)) is not None
             ]
             if refusals:
                 return max(refusals, key=lambda refusal: refusal.retry_after_seconds or 0)
 
+            attempt_id = next(self._attempt_ids)
             for key in keys:
                 self._count_on_pair((key, client_ip), pairs[key], now)
-            started = tuple(key for key in keys if self._count_on_email(key, email_entries[key], now))
-            return LoginAttemptDecision(slowdown_started_for=started)
+            counted = tuple(key for key in slowed_keys if self._slowdown_threshold)
+            started = tuple(key for key in counted if self._count_on_email(key, email_entries[key], now, attempt_id))
+            self._pending[attempt_id] = _PendingAttempt(
+                client_ip=client_ip,
+                registered_at=now,
+                emails=tuple(keys),
+                counted_on_email=counted,
+                started_slowdown=started,
+            )
+            return LoginAttemptDecision(attempt_id=attempt_id, slowdown_started_for=started)
 
-    def record_successful_login(self, email: str, client_ip: str) -> None:
-        key = _normalize_email(email)
+    def record_successful_login(self, attempt_id: int) -> None:
         with self._lock:
-            self._pairs.pop((key, client_ip), None)
-            email_entry = self._emails.get(key)
-            if email_entry is None:
+            attempt = self._pending.pop(attempt_id, None)
+            if attempt is None:
                 return
-            email_entry.failures = max(0, email_entry.failures - 1)
-            if email_entry.failures < self._slowdown_threshold:
-                email_entry.next_allowed_at = None
-            else:
-                email_entry.next_allowed_at = email_entry.previous_next_allowed_at
-            if email_entry.last_attempt_tripped:
-                # Its holder was not told yet: that waits for a failure.
-                email_entry.tripped = False
-                email_entry.last_attempt_tripped = False
+            for key in attempt.emails:
+                self._pairs.pop((key, attempt.client_ip), None)
+                self._known_until[(key, attempt.client_ip)] = attempt.registered_at + KNOWN_ADDRESS_TTL
+            for key in attempt.counted_on_email:
+                self._take_back(key, attempt_id, started_slowdown=key in attempt.started_slowdown)
 
     def tracked_entry_count(self) -> int:
         with self._lock:
-            return len(self._pairs) + len(self._emails)
+            return len(self._pairs) + len(self._emails) + len(self._known_until)
 
     # ── Counting ───────────────────────────────────────────────────────
 
@@ -135,6 +161,15 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
             return None
         return email_entry
 
+    def _is_known(self, key: tuple[str, str], now: datetime) -> bool:
+        known_until = self._known_until.get(key)
+        if known_until is None:
+            return False
+        if known_until <= now:
+            del self._known_until[key]
+            return False
+        return True
+
     @staticmethod
     def _refusal(
         pair: _PairEntry | None, email_entry: _EmailEntry | None, now: datetime
@@ -156,16 +191,14 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
             pair.locked_until = now + self._lockout_duration
             pair.attempts = 0
 
-    def _count_on_email(self, key: str, email_entry: _EmailEntry | None, now: datetime) -> bool:
+    def _count_on_email(self, key: str, email_entry: _EmailEntry | None, now: datetime, attempt_id: int) -> bool:
         """Count the attempt for the email; True when it is the one that starts a slowdown."""
-        if not self._slowdown_threshold:
-            return False
         if email_entry is None:
             email_entry = self._emails[key] = _EmailEntry(last_attempt=now)
         email_entry.last_attempt = now
         email_entry.failures += 1
+        email_entry.last_attempt_id = attempt_id
         email_entry.previous_next_allowed_at = email_entry.next_allowed_at
-        email_entry.last_attempt_tripped = False
         beyond = email_entry.failures - self._slowdown_threshold
         if beyond < 0:
             return False
@@ -175,17 +208,41 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
         if email_entry.tripped:
             return False
         email_entry.tripped = True
-        email_entry.last_attempt_tripped = True
         return True
+
+    def _take_back(self, key: str, attempt_id: int, started_slowdown: bool) -> None:
+        email_entry = self._emails.get(key)
+        if email_entry is None:
+            return
+        email_entry.failures = max(0, email_entry.failures - 1)
+        if email_entry.failures < self._slowdown_threshold:
+            email_entry.next_allowed_at = None
+        elif email_entry.last_attempt_id == attempt_id:
+            # Only when no attempt came since: a later one set the current wait.
+            email_entry.next_allowed_at = email_entry.previous_next_allowed_at
+        if started_slowdown:
+            # Its holder was not told yet: that waits for a failure.
+            email_entry.tripped = False
 
     # ── Memory ─────────────────────────────────────────────────────────
 
-    def _sweep_if_crowded(self, now: datetime) -> None:
-        """Drop forgotten entries once the tables grow, so random emails cannot fill memory.
+    def _drop_settled_attempts(self, now: datetime) -> None:
+        """Forget the attempts never reported as successes: they were failures. Oldest come first."""
+        cutoff = now - PENDING_TTL
+        while self._pending:
+            attempt_id, attempt = next(iter(self._pending.items()))
+            if attempt.registered_at > cutoff:
+                return
+            del self._pending[attempt_id]
 
-        Rate-limited: a table full of live entries would otherwise be rescanned on every call.
+    def _sweep_if_crowded(self, now: datetime) -> None:
+        """Drop forgotten entries once the tables grow past ``max_entries``.
+
+        This trigger is not a cap: entries still live (an hour for counts, longer
+        for known addresses) are kept, however many there are. Rate-limited: a
+        table full of live entries would otherwise be rescanned on every call.
         """
-        if len(self._pairs) + len(self._emails) < self._max_entries:
+        if len(self._pairs) + len(self._emails) + len(self._known_until) < self._max_entries:
             return
         if self._next_sweep_at is not None and now < self._next_sweep_at:
             return
@@ -194,3 +251,5 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
             self._live_pair(key, now)
         for key in list(self._emails):
             self._live_email(key, now)
+        for key in list(self._known_until):
+            self._is_known(key, now)

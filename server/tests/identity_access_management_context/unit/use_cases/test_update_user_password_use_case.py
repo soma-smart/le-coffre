@@ -367,3 +367,19 @@ def test_given_the_attempt_that_starts_a_slowdown_when_the_current_password_is_r
     _change(use_case, OLD_PASSWORD)
 
     assert domain_event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent) == []
+
+
+def test_given_the_counter_reset_fails_when_the_current_password_is_right_then_the_change_still_happens(
+    use_case: UpdateUserPasswordUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    password_hashing_gateway: FakePasswordHashingGateway,
+    user_repository: FakeUserRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+):
+    _user_with_password(password_credential_record_repository, password_hashing_gateway, user_repository)
+    login_lockout_gateway.make_record_successful_raise(RuntimeError("lockout store unreachable"))
+
+    _change(use_case, OLD_PASSWORD)
+
+    (changed,) = password_credential_record_repository.list_by_principal_id(USER_ID)
+    assert password_hashing_gateway.verify("NewPassword456!", changed.password_hash)

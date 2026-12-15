@@ -8,13 +8,16 @@ from typing import Protocol
 class LoginAttemptDecision:
     """What to do with one attempt at a password.
 
-    ``retry_after_seconds`` is set when the attempt is refused, and is then
-    always ``>= 1``. ``slowed_down`` tells a refusal of the email-wide
-    slowdown from the lock on one address. ``slowdown_started_for`` lists the
-    emails, normalized, whose slowdown this attempt started: their holders are
-    told once the attempt proves to be a failure, and only then.
+    An admitted attempt carries ``attempt_id``, to hand back to
+    ``record_successful_login`` if the password proves right. A refused one
+    carries ``retry_after_seconds`` instead, always ``>= 1``. ``slowed_down``
+    tells a refusal of the email-wide slowdown from the lock on one address.
+    ``slowdown_started_for`` lists the emails, normalized, whose slowdown this
+    attempt started: their holders are told once the attempt proves to be a
+    failure, and only then.
     """
 
+    attempt_id: int | None = None
     retry_after_seconds: int | None = None
     slowed_down: bool = False
     slowdown_started_for: tuple[str, ...] = ()
@@ -22,6 +25,8 @@ class LoginAttemptDecision:
     def __post_init__(self) -> None:
         if self.retry_after_seconds is not None and self.retry_after_seconds < 1:
             raise ValueError(f"LoginAttemptDecision.retry_after_seconds must be >= 1; got {self.retry_after_seconds}")
+        if (self.attempt_id is None) == (self.retry_after_seconds is None):
+            raise ValueError("LoginAttemptDecision is either admitted with an attempt_id or refused with a wait")
 
     @property
     def refused(self) -> bool:
@@ -34,8 +39,9 @@ class LoginLockoutGateway(Protocol):
     Two limits apply. A short lock on one (email, address) pair, so a typo
     streak or a single guesser is stopped without letting anyone else lock the
     account. And a slowdown per email across every address, so spreading the
-    guesses over many addresses does not get around the first one; it delays
-    attempts rather than refusing them, so the account holder still gets in.
+    guesses over many addresses does not get around the first one. The
+    slowdown spares an address that recently signed in to the account, so a
+    flood of guesses from elsewhere does not keep its holder out.
 
     Time is passed in by the caller (typically via the shared-kernel ``TimeGateway``)
     so this gateway never reads the clock itself.
@@ -51,6 +57,11 @@ class LoginLockoutGateway(Protocol):
         """
         ...
 
-    def record_successful_login(self, email: str, client_ip: str) -> None:
-        """Clear this address's count for the email and take the attempt back from the email-wide slowdown."""
+    def record_successful_login(self, attempt_id: int) -> None:
+        """The password of this admitted attempt proved right.
+
+        Clears its address's count for each of its emails, takes the attempt
+        back from the email-wide slowdown and remembers the address as one the
+        holder signs in from.
+        """
         ...

@@ -633,3 +633,22 @@ def test_should_refuse_credentials_that_outlived_their_user(
     assert login_lockout_gateway.successful_login_calls == []
     events = event_publisher.get_published_events_of_type(AdminLoginFailedEvent)
     assert [e.reason for e in events] == ["Orphaned credentials"]
+
+
+def test_given_the_attempt_that_starts_a_slowdown_when_the_lookup_breaks_should_still_announce_it(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    event_publisher: FakeDomainEventPublisher,
+):
+    def _outage(email: str):
+        raise RuntimeError("database unreachable")
+
+    password_credential_record_repository.get_by_email = _outage
+    login_lockout_gateway.trip_slowdown_on_next_attempt()
+
+    with pytest.raises(RuntimeError):
+        use_case.execute(AdminLoginCommand(email="target@lecoffre.com", password="guess"))
+
+    (announced,) = event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent)
+    assert announced.email == "target@lecoffre.com"

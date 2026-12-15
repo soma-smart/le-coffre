@@ -96,9 +96,6 @@ class PasswordLoginUseCase(TracedUseCase):
                     raise UnknownCredentialError()
                 return principal
             except CredentialAuthenticationError as error:
-                # Announced only now: a right password takes its attempt back.
-                for email in decision.slowdown_started_for:
-                    self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
                 reason = FAILURE_REASONS.get(type(error), "Authentication failed")
                 logger.warning("Login failed for email=%s reason='%s'", command.email, reason)
                 event = AdminLoginFailedEvent(email=command.email, reason=reason)
@@ -117,10 +114,15 @@ class PasswordLoginUseCase(TracedUseCase):
                 # reason stays distinct so an operator can still spot the leftover row.
                 raise AdminNotFoundException("User not found") from error
 
-        user = _lookup_and_verify()
+        try:
+            user = _lookup_and_verify()
+        except Exception:
+            # Announced only once the attempt fails, whatever the cause: a right password takes it back.
+            for email in decision.slowdown_started_for:
+                self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
+            raise
 
-        # The credential was found by this email, so it is the one it holds.
-        self._try_record_successful_login(command.email, command.client_ip)
+        self._try_record_successful_login(decision.attempt_id, command.email)
 
         token = self._token_gateway.generate_token(
             principal_id=user.id,
@@ -158,10 +160,12 @@ class PasswordLoginUseCase(TracedUseCase):
             email=command.email,
         )
 
-    def _try_record_successful_login(self, email: str, client_ip: str) -> None:
+    def _try_record_successful_login(self, attempt_id: int | None, email: str) -> None:
         """Clear the lockout counter; swallow outages so a counter blip doesn't gate token issuance."""
+        if attempt_id is None:
+            return
         try:
-            self._login_lockout_gateway.record_successful_login(email, client_ip)
+            self._login_lockout_gateway.record_successful_login(attempt_id)
         except Exception:  # noqa: BLE001 - availability over strict counter consistency here
             logger.error(
                 "Lockout counter reset failed on record_successful_login for email=%s; "
