@@ -117,9 +117,12 @@ class PasswordLoginUseCase(TracedUseCase):
 
         try:
             user = _lookup_and_verify()
-        except Exception:
-            # Whatever the cause, the attempt failed.
+        except (InvalidCredentialsException, AdminNotFoundException):
             self._try_record_failed_login(decision.attempt_id)
+            raise
+        except Exception:
+            # Not a wrong password: the attempt still counts, but warns no one.
+            self._try_record_unchecked_attempt(decision.attempt_id)
             raise
 
         self._try_record_successful_login(decision.attempt_id, email)
@@ -171,6 +174,15 @@ class PasswordLoginUseCase(TracedUseCase):
             return
         for email in confirmed:
             self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
+
+    def _try_record_unchecked_attempt(self, attempt_id: int | None) -> None:
+        """Settle an attempt whose password went unchecked; never masks the error being raised."""
+        if attempt_id is None:
+            return
+        try:
+            self._login_lockout_gateway.record_unchecked_attempt(attempt_id)
+        except Exception:  # noqa: BLE001 - the login error must surface, not a counter outage
+            logger.error("Lockout counter update failed on record_unchecked_attempt", exc_info=True)
 
     def _try_record_successful_login(self, attempt_id: int | None, email: str) -> None:
         """Clear the lockout counter; swallow outages so a counter blip doesn't gate token issuance."""

@@ -74,14 +74,19 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             raise AccountLockedException(retry_after_seconds=decision.retry_after_seconds)
 
         # A user may hold several passwords: the old one names which to change.
-        credential_record = next(
-            (
-                credential_record
-                for credential_record in credential_records
-                if self.password_hashing_gateway.verify(command.old_password, credential_record.password_hash)
-            ),
-            None,
-        )
+        try:
+            credential_record = next(
+                (
+                    credential_record
+                    for credential_record in credential_records
+                    if self.password_hashing_gateway.verify(command.old_password, credential_record.password_hash)
+                ),
+                None,
+            )
+        except Exception:
+            # Not a wrong password: the attempt still counts, but warns no one.
+            self._try_record_unchecked_attempt(decision.attempt_id)
+            raise
         if credential_record is None:
             self._try_record_failed_attempt(decision.attempt_id)
             raise InvalidCredentialsException("Invalid old password")
@@ -167,5 +172,15 @@ class UpdateUserPasswordUseCase(TracedUseCase):
         except Exception:  # noqa: BLE001 - the refusal must surface, not a counter outage
             logger.error("Lockout counter update failed after a wrong current password", exc_info=True)
             return
-        for email in confirmed:
-            self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
+        if confirmed:
+            # Every email here is this user's, and the warning goes to the user: once is enough.
+            self._event_publisher.publish(LoginAttemptsSlowedEvent(email=confirmed[0]))
+
+    def _try_record_unchecked_attempt(self, attempt_id: int | None) -> None:
+        """Settle an attempt whose password went unchecked; never masks the error being raised."""
+        if attempt_id is None:
+            return
+        try:
+            self._login_lockout_gateway.record_unchecked_attempt(attempt_id)
+        except Exception:  # noqa: BLE001 - the error must surface, not a counter outage
+            logger.error("Lockout counter update failed on an unchecked current password", exc_info=True)

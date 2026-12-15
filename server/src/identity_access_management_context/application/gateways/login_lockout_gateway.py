@@ -8,11 +8,12 @@ from typing import Protocol
 class LoginAttemptDecision:
     """What to do with one attempt at a password.
 
-    An admitted attempt carries ``attempt_id``, to hand back to
-    ``record_successful_login`` or ``record_failed_login`` once the password is
-    checked. A refused one carries ``retry_after_seconds`` instead, always
-    ``>= 1``, the longest wait that applies. ``slowed_down`` tells a refusal of
-    the email-wide slowdown from the lock on one address.
+    An admitted attempt carries ``attempt_id``, to hand back once it is
+    settled: to ``record_successful_login`` or ``record_failed_login`` once the
+    password is checked, to ``record_unchecked_attempt`` when it could not be.
+    A refused one carries ``retry_after_seconds`` instead, always ``>= 1``, the
+    longest wait that applies. ``slowed_down`` tells a refusal of the
+    email-wide slowdown from the lock on one address.
     """
 
     attempt_id: int | None = None
@@ -67,7 +68,15 @@ class LoginLockoutGateway(Protocol):
         """The password of this admitted attempt proved wrong.
 
         Returns the emails, normalized, whose slowdown this failure is the
-        first to confirm in the episode: their holders are to be told. Attempts
-        still being checked do not count towards that confirmation.
+        first to confirm in the episode: their holders are to be told. Only
+        the wrong passwords reported here count towards that confirmation.
+        """
+        ...
+
+    def record_unchecked_attempt(self, attempt_id: int) -> None:
+        """The password of this admitted attempt could not be checked, for a reason other than the password.
+
+        The attempt stays counted against both limits, but not as a wrong
+        password: it never confirms a slowdown.
         """
         ...

@@ -284,6 +284,34 @@ def test_a_right_password_while_slowed_down_restores_the_wait_of_the_last_failur
     assert not gateway.register_attempt([ALICE], IP_A, later).refused
 
 
+@pytest.mark.parametrize("reported_late", [False, True])
+def test_a_right_password_leaves_the_wait_of_a_count_without_it_whenever_reported(
+    gateway: InMemoryLoginLockoutGateway, reported_late: bool
+):
+    _spread_failures(gateway, 5)
+    right = gateway.register_attempt([ALICE], IP_B, T0)
+    if not reported_late:
+        gateway.record_successful_login(_id(right))
+    later = T0 + timedelta(seconds=1)
+    guess = gateway.register_attempt([ALICE], "192.0.2.1", later)
+    if reported_late:
+        gateway.record_successful_login(_id(right))
+    gateway.record_failed_login(_id(guess))
+
+    refused = gateway.register_attempt([ALICE], "192.0.2.2", later)
+
+    assert refused == LoginAttemptDecision(retry_after_seconds=1, slowed_down=True)
+
+
+def test_unchecked_attempts_count_towards_the_slowdown_but_never_confirm_it(gateway: InMemoryLoginLockoutGateway):
+    for index in range(6):
+        gateway.record_unchecked_attempt(_id(gateway.register_attempt([ALICE], f"198.51.100.{index}", T0)))
+
+    assert gateway.register_attempt([ALICE], IP_B, T0).refused
+    guess = gateway.register_attempt([ALICE], IP_B, T0 + timedelta(seconds=1))
+    assert gateway.record_failed_login(_id(guess)) == ()
+
+
 # ── Addresses known to have signed in ──────────────────────────────────
 
 

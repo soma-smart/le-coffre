@@ -636,7 +636,7 @@ def test_should_refuse_credentials_that_outlived_their_user(
     assert [e.reason for e in events] == ["Orphaned credentials"]
 
 
-def test_given_the_attempt_that_starts_a_slowdown_when_the_lookup_breaks_should_still_announce_it(
+def test_given_the_lookup_breaks_when_logging_in_should_report_the_attempt_unchecked_and_warn_no_one(
     use_case: PasswordLoginUseCase,
     password_credential_record_repository: FakePasswordCredentialRecordRepository,
     login_lockout_gateway: FakeLoginLockoutGateway,
@@ -651,8 +651,9 @@ def test_given_the_attempt_that_starts_a_slowdown_when_the_lookup_breaks_should_
     with pytest.raises(RuntimeError):
         use_case.execute(AdminLoginCommand(email="target@lecoffre.com", password="guess"))
 
-    (announced,) = event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent)
-    assert announced.email == "target@lecoffre.com"
+    assert login_lockout_gateway.unchecked_attempt_calls == [("target@lecoffre.com", "unknown")]
+    assert login_lockout_gateway.failed_login_calls == []
+    assert event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent) == []
 
 
 def test_given_the_failure_report_breaks_when_logging_in_should_still_refuse_the_password(

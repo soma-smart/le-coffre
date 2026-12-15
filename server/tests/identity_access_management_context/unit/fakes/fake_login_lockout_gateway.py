@@ -26,6 +26,8 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
         self.successful_login_calls: list[tuple[str, str]] = []
         # The (email, address) pairs of each attempt reported as a failure.
         self.failed_login_calls: list[tuple[str, str]] = []
+        # The (email, address) pairs of each attempt reported as unchecked.
+        self.unchecked_attempt_calls: list[tuple[str, str]] = []
         self._admitted: dict[int, list[tuple[str, str]]] = {}
         self._refusals: dict[str, LoginAttemptDecision] = {}
         self._confirm_next_failure = False
@@ -54,6 +56,9 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
             return ()
         self._confirm_next_failure = False
         return tuple(email for email, _ in pairs)
+
+    def record_unchecked_attempt(self, attempt_id: int) -> None:
+        self.unchecked_attempt_calls.extend(self._admitted[attempt_id])
 
     # ── Test-only helpers ──────────────────────────────────────────
 

@@ -354,6 +354,52 @@ def test_given_the_attempt_that_starts_a_slowdown_when_updating_then_announce_it
     assert announced.email == "user@example.com"
 
 
+def test_given_several_passwords_reaching_a_slowdown_at_once_when_updating_then_warn_the_user_once(
+    use_case: UpdateUserPasswordUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    password_hashing_gateway: FakePasswordHashingGateway,
+    user_repository: FakeUserRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    domain_event_publisher,
+):
+    _user_with_password(password_credential_record_repository, password_hashing_gateway, user_repository)
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(
+            principal_id=USER_ID, email="other@example.com", password_hash=password_hashing_gateway.hash(OLD_PASSWORD)
+        )
+    )
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
+
+    with pytest.raises(InvalidCredentialsException):
+        _change(use_case, "WrongPassword123!")
+
+    assert len(domain_event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent)) == 1
+
+
+def test_given_the_check_breaks_when_updating_then_report_the_attempt_unchecked_and_warn_no_one(
+    use_case: UpdateUserPasswordUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    password_hashing_gateway: FakePasswordHashingGateway,
+    user_repository: FakeUserRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+    domain_event_publisher,
+):
+    _user_with_password(password_credential_record_repository, password_hashing_gateway, user_repository)
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
+
+    def _outage(password: str, hashed_password: bytes) -> bool:
+        raise RuntimeError("hashing unavailable")
+
+    password_hashing_gateway.verify = _outage
+
+    with pytest.raises(RuntimeError):
+        _change(use_case, "WrongPassword123!")
+
+    assert login_lockout_gateway.unchecked_attempt_calls == [("user@example.com", "203.0.113.10")]
+    assert login_lockout_gateway.failed_login_calls == []
+    assert domain_event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent) == []
+
+
 def test_given_the_attempt_that_starts_a_slowdown_when_the_current_password_is_right_then_do_not_announce_it(
     use_case: UpdateUserPasswordUseCase,
     password_credential_record_repository: FakePasswordCredentialRecordRepository,
