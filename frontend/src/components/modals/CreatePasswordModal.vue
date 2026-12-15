@@ -68,17 +68,18 @@ const warnAboutActiveLinks = computed(
 
 // Reset and loaded on open, never on later refreshes: a reload after the
 // editor ticked the box would silently untick it.
+let linkCountRequest = 0
 watch(
   [visible, () => props.editPassword?.id],
   async ([isVisible, passwordId]) => {
+    const request = ++linkCountRequest
     activeLinkCount.value = 0
     keepOneTimeLinks.value = false
     if (!isVisible || !passwordId) return
     try {
       const page = await oneTimeLinks.list.execute(passwordId, false)
-      // Dropped if the modal moved on to another password, or closed, meanwhile.
-      if (visible.value && props.editPassword?.id === passwordId)
-        activeLinkCount.value = page.active
+      // Dropped once the modal closed or reopened meanwhile, even on the same password.
+      if (request === linkCountRequest) activeLinkCount.value = page.active
     } catch {
       // Only owners may list links, and only owners may save: nothing to warn about.
     }

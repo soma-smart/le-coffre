@@ -192,6 +192,27 @@ describe('CreatePasswordModal', () => {
       expect(update.mock.calls[0][0].keepOneTimeLinks).toBe(true)
     })
 
+    it('ignores a count that arrives after the modal was reopened', async () => {
+      seedActiveLink()
+      const listForPassword = linkRepo.listForPassword.bind(linkRepo)
+      let finishFirstCount = () => {}
+      vi.spyOn(linkRepo, 'listForPassword').mockImplementationOnce(async (...args) => {
+        const page = await listForPassword(...args)
+        await new Promise<void>((resolve) => (finishFirstCount = resolve))
+        return { ...page, active: 0 }
+      })
+      const wrapper = await mountEditing()
+
+      await wrapper.setProps({ visible: false })
+      await wrapper.setProps({ visible: true })
+      await flushPromises()
+      finishFirstCount()
+      await flushPromises()
+      await wrapper.find('input#password-value').setValue('new-secret')
+
+      expect(wrapper.find('[data-testid="one-time-links-warning"]').exists()).toBe(true)
+    })
+
     it('keeps the links when the box is ticked', async () => {
       seedActiveLink()
       const wrapper = await mountEditing()
