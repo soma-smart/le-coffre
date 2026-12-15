@@ -29,12 +29,13 @@ class RevokeUnreadableOneTimeLinksForCreatorUseCase(TracedUseCase):
 
     def execute(self, command: RevokeUnreadableOneTimeLinksForCreatorCommand) -> int:
         now = self.time_gateway.get_current_time()
-        live_count = self.one_time_link_repository.count_for_creator(command.creator_id, now, include_inactive=False)
-        if not live_count:
-            return 0
+        # Every live link in one read: a count taken first could let a link issued
+        # in between push an unreadable one out of a limited page.
         links = self.one_time_link_repository.list_for_creator(
-            command.creator_id, now, include_inactive=False, limit=live_count
+            command.creator_id, now, include_inactive=False, limit=None
         )
+        if not links:
+            return 0
 
         readable = self.password_read_access_service.readable_among(
             command.creator_id, (link.password_id for link in links), now

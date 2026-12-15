@@ -149,12 +149,14 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
         return self._session.exec(statement).one()  # type: ignore[call-overload]
 
     def list_for_creator(
-        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int
+        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int | None
     ) -> list[OneTimeLink]:
         query = select(OneTimeLinkTable).where(OneTimeLinkTable.created_by_principal_id == created_by_principal_id)
         if not include_inactive:
             query = query.where(*self._redeemable_only(now))
-        query = query.order_by(OneTimeLinkTable.created_at.desc()).limit(limit)  # type: ignore[attr-defined]
+        query = query.order_by(OneTimeLinkTable.created_at.desc())  # type: ignore[attr-defined]
+        if limit is not None:
+            query = query.limit(limit)
         return [_to_entity(row) for row in self._session.exec(query).all()]
 
     def count_for_creator(self, created_by_principal_id: UUID, now: datetime, include_inactive: bool) -> int:

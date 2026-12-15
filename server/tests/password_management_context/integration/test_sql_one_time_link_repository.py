@@ -380,6 +380,18 @@ def test_listing_for_creator_is_scoped_to_that_user(
     assert sql_one_time_link_repository.count_for_creator(CREATOR_ID, T0, include_inactive=False) == 1
 
 
+def test_listing_for_creator_without_a_limit_returns_every_link(
+    sql_one_time_link_repository: SqlOneTimeLinkRepository,
+):
+    links = [_build_link() for _ in range(3)]
+    for link in links:
+        sql_one_time_link_repository.add(link)
+
+    listed = sql_one_time_link_repository.list_for_creator(CREATOR_ID, T0, include_inactive=False, limit=None)
+
+    assert {link.id for link in listed} == {link.id for link in links}
+
+
 def test_bulk_revoke_spares_read_links_and_other_users(
     sql_one_time_link_repository: SqlOneTimeLinkRepository,
     session,

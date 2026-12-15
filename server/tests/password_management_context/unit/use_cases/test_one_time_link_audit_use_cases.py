@@ -431,6 +431,32 @@ def test_revoking_unreadable_links_spares_a_password_still_read_through_a_share(
     assert not one_time_link_repository.storage[created.id].is_revoked()
 
 
+def test_revoking_unreadable_links_still_cuts_one_when_a_link_is_issued_meanwhile(
+    create_use_case,
+    revoke_unreadable_use_case,
+    one_time_link_repository,
+    group_access_gateway,
+    time_gateway,
+    owned_password,
+    other_owned_password,
+):
+    lost = _issue(create_use_case, user_id=ALICE)
+    group_access_gateway._group_owners[GROUP_ID].discard(ALICE)
+    count_before_issuing = one_time_link_repository.count_for_creator
+
+    def _count_then_issue(*args, **kwargs):
+        count = count_before_issuing(*args, **kwargs)
+        time_gateway.set_current_time(T0 + timedelta(seconds=1))
+        _issue(create_use_case, user_id=ALICE, password_id=OTHER_PASSWORD_ID)
+        return count
+
+    one_time_link_repository.count_for_creator = _count_then_issue
+
+    revoke_unreadable_use_case.execute(RevokeUnreadableOneTimeLinksForCreatorCommand(creator_id=ALICE))
+
+    assert one_time_link_repository.storage[lost.id].is_revoked()
+
+
 def test_my_listing_says_a_link_was_revoked_because_i_lost_access(
     create_use_case, revoke_unreadable_use_case, my_list_use_case, group_access_gateway, owned_password
 ):

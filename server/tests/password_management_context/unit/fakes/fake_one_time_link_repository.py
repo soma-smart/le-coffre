@@ -79,7 +79,7 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
         return len(self._matching(now, include_inactive))
 
     def list_for_creator(
-        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int
+        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int | None
     ) -> list[OneTimeLink]:
         mine = [
             link

@@ -72,9 +72,9 @@ class OneTimeLinkRepository(Protocol):
         ...
 
     def list_for_creator(
-        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int
+        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int | None
     ) -> list[OneTimeLink]:
-        """Same listing, restricted to the links one user issued"""
+        """Same listing, restricted to the links one user issued; a ``None`` limit lists them all"""
         ...
 
     def count_for_creator(self, created_by_principal_id: UUID, now: datetime, include_inactive: bool) -> int:
