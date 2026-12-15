@@ -107,6 +107,7 @@ def test_should_raise_exception_for_wrong_password(
 
     assert login_lockout_gateway.attempts == [(email, "unknown")]
     assert login_lockout_gateway.successful_login_calls == []
+    assert login_lockout_gateway.failed_login_calls == [(email, "unknown")]
 
 
 def test_should_raise_exception_for_non_existent_admin(
@@ -455,7 +456,7 @@ def test_given_the_attempt_that_starts_a_slowdown_when_logging_in_should_announc
     login_lockout_gateway: FakeLoginLockoutGateway,
     event_publisher: FakeDomainEventPublisher,
 ):
-    login_lockout_gateway.trip_slowdown_on_next_attempt()
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
 
     for _ in range(2):
         with pytest.raises(AdminNotFoundException):
@@ -470,7 +471,7 @@ def test_given_the_attempt_that_starts_a_slowdown_when_it_is_spelled_differently
     login_lockout_gateway: FakeLoginLockoutGateway,
     event_publisher: FakeDomainEventPublisher,
 ):
-    login_lockout_gateway.trip_slowdown_on_next_attempt()
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
 
     with pytest.raises(AdminNotFoundException):
         use_case.execute(AdminLoginCommand(email=" Target@LeCoffre.com ", password="guess"))
@@ -492,7 +493,7 @@ def test_given_the_attempt_that_starts_a_slowdown_when_the_password_is_right_sho
         PasswordCredentialRecord(principal_id=user_id, email=email, password_hash=b"hashed(secure123!)")
     )
     user_repository.save(User(id=user_id, username="admin", email=email, name="Admin User", roles=[ADMIN_ROLE]))
-    login_lockout_gateway.trip_slowdown_on_next_attempt()
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
 
     use_case.execute(AdminLoginCommand(email=email, password="secure123!"))
 
@@ -645,10 +646,31 @@ def test_given_the_attempt_that_starts_a_slowdown_when_the_lookup_breaks_should_
         raise RuntimeError("database unreachable")
 
     password_credential_record_repository.get_by_email = _outage
-    login_lockout_gateway.trip_slowdown_on_next_attempt()
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
 
     with pytest.raises(RuntimeError):
         use_case.execute(AdminLoginCommand(email="target@lecoffre.com", password="guess"))
 
     (announced,) = event_publisher.get_published_events_of_type(LoginAttemptsSlowedEvent)
     assert announced.email == "target@lecoffre.com"
+
+
+def test_given_the_failure_report_breaks_when_logging_in_should_still_refuse_the_password(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+):
+    def _outage(attempt_id: int):
+        raise RuntimeError("lockout store unreachable")
+
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(
+            principal_id=UUID("7d742e0e-bb76-4728-83ef-8d546d7c62e5"),
+            email="admin@lecoffre.com",
+            password_hash=b"hashed(secure123!)",
+        )
+    )
+    login_lockout_gateway.record_failed_login = _outage
+
+    with pytest.raises(InvalidCredentialsException):
+        use_case.execute(AdminLoginCommand(email="admin@lecoffre.com", password="wrong_password"))

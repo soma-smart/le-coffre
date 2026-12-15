@@ -24,9 +24,11 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
         self.attempts: list[tuple[str, str]] = []
         # The (email, address) pairs of each attempt reported as a success.
         self.successful_login_calls: list[tuple[str, str]] = []
+        # The (email, address) pairs of each attempt reported as a failure.
+        self.failed_login_calls: list[tuple[str, str]] = []
         self._admitted: dict[int, list[tuple[str, str]]] = {}
         self._refusals: dict[str, LoginAttemptDecision] = {}
-        self._trip_next = False
+        self._confirm_next_failure = False
         self._record_successful_raises: Exception | None = None
 
     def register_attempt(self, emails: Sequence[str], client_ip: str, now: datetime) -> LoginAttemptDecision:
@@ -38,16 +40,20 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
         attempt_id = len(self._admitted) + 1
         self._admitted[attempt_id] = [(key, client_ip) for key in keys]
         self.attempts.extend(self._admitted[attempt_id])
-        started: tuple[str, ...] = ()
-        if self._trip_next:
-            self._trip_next = False
-            started = tuple(keys)
-        return LoginAttemptDecision(attempt_id=attempt_id, slowdown_started_for=started)
+        return LoginAttemptDecision(attempt_id=attempt_id)
 
     def record_successful_login(self, attempt_id: int) -> None:
         if self._record_successful_raises is not None:
             raise self._record_successful_raises
         self.successful_login_calls.extend(self._admitted[attempt_id])
+
+    def record_failed_login(self, attempt_id: int) -> tuple[str, ...]:
+        pairs = self._admitted[attempt_id]
+        self.failed_login_calls.extend(pairs)
+        if not self._confirm_next_failure:
+            return ()
+        self._confirm_next_failure = False
+        return tuple(email for email, _ in pairs)
 
     # ── Test-only helpers ──────────────────────────────────────────
 
@@ -59,8 +65,8 @@ class FakeLoginLockoutGateway(LoginLockoutGateway):
             retry_after_seconds=retry_after, slowed_down=True
         )
 
-    def trip_slowdown_on_next_attempt(self) -> None:
-        self._trip_next = True
+    def confirm_slowdown_on_next_failure(self) -> None:
+        self._confirm_next_failure = True
 
     def make_record_successful_raise(self, exc: Exception) -> None:
         """Simulate a broken counter reset on successful logins."""

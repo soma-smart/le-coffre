@@ -117,9 +117,8 @@ class PasswordLoginUseCase(TracedUseCase):
         try:
             user = _lookup_and_verify()
         except Exception:
-            # Announced only once the attempt fails, whatever the cause: a right password takes it back.
-            for email in decision.slowdown_started_for:
-                self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
+            # Whatever the cause, the attempt failed.
+            self._try_record_failed_login(decision.attempt_id)
             raise
 
         self._try_record_successful_login(decision.attempt_id, command.email)
@@ -159,6 +158,18 @@ class PasswordLoginUseCase(TracedUseCase):
             admin_id=user.id,
             email=command.email,
         )
+
+    def _try_record_failed_login(self, attempt_id: int | None) -> None:
+        """Report the failure and announce a slowdown it confirms; never masks the error being raised."""
+        if attempt_id is None:
+            return
+        try:
+            confirmed = self._login_lockout_gateway.record_failed_login(attempt_id)
+        except Exception:  # noqa: BLE001 - the login error must surface, not a counter outage
+            logger.error("Lockout counter update failed on record_failed_login", exc_info=True)
+            return
+        for email in confirmed:
+            self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
 
     def _try_record_successful_login(self, attempt_id: int | None, email: str) -> None:
         """Clear the lockout counter; swallow outages so a counter blip doesn't gate token issuance."""

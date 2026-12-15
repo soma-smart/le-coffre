@@ -83,8 +83,7 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             None,
         )
         if credential_record is None:
-            for email in decision.slowdown_started_for:
-                self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))
+            self._try_record_failed_attempt(decision.attempt_id)
             raise InvalidCredentialsException("Invalid old password")
         self._try_record_successful_attempt(decision.attempt_id)
 
@@ -158,3 +157,15 @@ class UpdateUserPasswordUseCase(TracedUseCase):
             self._login_lockout_gateway.record_successful_login(attempt_id)
         except Exception:  # noqa: BLE001 - availability over strict counter consistency here
             logger.error("Lockout counter reset failed after a verified current password", exc_info=True)
+
+    def _try_record_failed_attempt(self, attempt_id: int | None) -> None:
+        """Report the failure and announce a slowdown it confirms; never masks the refusal."""
+        if attempt_id is None:
+            return
+        try:
+            confirmed = self._login_lockout_gateway.record_failed_login(attempt_id)
+        except Exception:  # noqa: BLE001 - the refusal must surface, not a counter outage
+            logger.error("Lockout counter update failed after a wrong current password", exc_info=True)
+            return
+        for email in confirmed:
+            self._event_publisher.publish(LoginAttemptsSlowedEvent(email=email))

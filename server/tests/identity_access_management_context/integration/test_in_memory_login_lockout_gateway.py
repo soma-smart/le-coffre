@@ -129,20 +129,42 @@ def test_concurrent_attempts_never_get_past_the_threshold():
 # ── Slowdown per email, across addresses ───────────────────────────────
 
 
-def _spread_failures(gateway: InMemoryLoginLockoutGateway, count: int, at: datetime = T0) -> list[LoginAttemptDecision]:
-    """One attempt per address, so the per-address lock never kicks in."""
-    return [gateway.register_attempt([ALICE], f"198.51.100.{index}", at) for index in range(count)]
+def _spread_failures(gateway: InMemoryLoginLockoutGateway, count: int, at: datetime = T0) -> list[tuple[str, ...]]:
+    """Failed attempts, one per address so the per-address lock never kicks in; returns what each confirmed.
+
+    Past the threshold, the slowdown refuses most of them: those confirm nothing.
+    """
+    confirmed = []
+    for index in range(count):
+        decision = gateway.register_attempt([ALICE], f"198.51.100.{index}", at)
+        confirmed.append(() if decision.refused else gateway.record_failed_login(decision.attempt_id))
+    return confirmed
 
 
 def test_failures_spread_over_addresses_slow_the_email_down_past_the_threshold(
     gateway: InMemoryLoginLockoutGateway,
 ):
-    decisions = _spread_failures(gateway, 6)
+    _spread_failures(gateway, 6)
 
-    assert not any(decision.refused for decision in decisions)
     slowed = gateway.register_attempt([ALICE], IP_B, T0)
     assert slowed == LoginAttemptDecision(retry_after_seconds=1, slowed_down=True)
     assert not gateway.register_attempt([ALICE], IP_B, T0 + timedelta(seconds=1)).refused
+
+
+def test_a_refusal_gives_the_longer_of_the_lock_and_the_slowdown(gateway: InMemoryLoginLockoutGateway):
+    _spread_failures(gateway, 3)
+    _fail(gateway, 3)  # locks this address until T0 + 60 s, and starts the slowdown
+    now = T0 + timedelta(seconds=1)
+    for index in range(5):
+        decision = gateway.register_attempt([ALICE], f"192.0.2.{index}", now)
+        assert not decision.refused
+        gateway.record_failed_login(decision.attempt_id)
+        now += timedelta(seconds=2 ** (index + 1))
+    assert now == T0 + timedelta(seconds=63)
+
+    refused = gateway.register_attempt([ALICE], IP_A, T0 + timedelta(seconds=59))
+
+    assert refused == LoginAttemptDecision(retry_after_seconds=4, slowed_down=True)
 
 
 def test_the_wait_doubles_with_each_further_failure_up_to_the_lockout_duration(
@@ -159,24 +181,23 @@ def test_the_wait_doubles_with_each_further_failure_up_to_the_lockout_duration(
     assert waits == [2, 4, 8, 16, 32, 60, 60, 60, 60, 60]
 
 
-def test_the_attempt_that_crosses_the_threshold_is_flagged_once(gateway: InMemoryLoginLockoutGateway):
-    decisions = _spread_failures(gateway, 6)
-    later = T0 + timedelta(seconds=1)
-    next_decision = gateway.register_attempt([ALICE], IP_B, later)
+def test_the_failure_that_reaches_the_threshold_is_announced_once(gateway: InMemoryLoginLockoutGateway):
+    confirmed = _spread_failures(gateway, 6)
+    later = gateway.register_attempt([ALICE], IP_B, T0 + timedelta(seconds=1))
 
-    assert [decision.slowdown_started_for for decision in decisions] == [()] * 5 + [(ALICE,)]
-    assert not next_decision.refused
-    assert next_decision.slowdown_started_for == ()
+    assert confirmed == [()] * 5 + [(ALICE,)]
+    assert gateway.record_failed_login(later.attempt_id) == ()
 
 
-def test_an_hour_without_attempts_ends_the_slowdown_and_rearms_the_flag(gateway: InMemoryLoginLockoutGateway):
+def test_an_hour_without_attempts_ends_the_slowdown_and_rearms_the_announcement(
+    gateway: InMemoryLoginLockoutGateway,
+):
     _spread_failures(gateway, 6)
     an_hour_later = T0 + timedelta(hours=1)
 
-    decisions = _spread_failures(gateway, 6, at=an_hour_later)
+    confirmed = _spread_failures(gateway, 6, at=an_hour_later)
 
-    assert not any(decision.refused for decision in decisions)
-    assert decisions[-1].slowdown_started_for == (ALICE,)
+    assert confirmed[-1] == (ALICE,)
 
 
 def test_a_successful_login_does_not_count_towards_the_slowdown(gateway: InMemoryLoginLockoutGateway):
@@ -187,38 +208,46 @@ def test_a_successful_login_does_not_count_towards_the_slowdown(gateway: InMemor
     assert not gateway.register_attempt([ALICE], IP_A, T0).refused
 
 
-def test_the_email_whose_slowdown_starts_is_given_normalized(gateway: InMemoryLoginLockoutGateway):
+def test_the_email_whose_slowdown_is_announced_is_given_normalized(gateway: InMemoryLoginLockoutGateway):
     _spread_failures(gateway, 5)
 
     decision = gateway.register_attempt([" Alice@LeCoffre.com "], IP_B, T0)
 
-    assert decision.slowdown_started_for == (ALICE,)
+    assert gateway.record_failed_login(decision.attempt_id) == (ALICE,)
 
 
-def test_a_right_password_on_the_attempt_that_starts_the_slowdown_takes_it_back(
-    gateway: InMemoryLoginLockoutGateway,
-):
+def test_a_right_password_reaching_the_threshold_announces_nothing(gateway: InMemoryLoginLockoutGateway):
     _spread_failures(gateway, 5)
     right = gateway.register_attempt([ALICE], IP_B, T0)
-    assert right.slowdown_started_for == (ALICE,)
 
     gateway.record_successful_login(right.attempt_id)
 
-    assert gateway.register_attempt([ALICE], IP_A, T0).slowdown_started_for == (ALICE,)
+    assert _spread_failures(gateway, 1) == [(ALICE,)]
 
 
-def test_a_right_password_only_takes_back_a_slowdown_its_own_attempt_started(
-    gateway: InMemoryLoginLockoutGateway,
-):
+def test_a_failure_confirmed_while_a_right_password_is_checked_is_announced(gateway: InMemoryLoginLockoutGateway):
+    _spread_failures(gateway, 5)
+    right = gateway.register_attempt([ALICE], IP_B, T0)
+    after_the_wait = T0 + timedelta(seconds=1)
+    guess = gateway.register_attempt([ALICE], "192.0.2.1", after_the_wait)
+
+    assert gateway.record_failed_login(guess.attempt_id) == (ALICE,)
+    gateway.record_successful_login(right.attempt_id)
+    assert (
+        gateway.record_failed_login(
+            gateway.register_attempt([ALICE], "192.0.2.2", T0 + timedelta(seconds=5)).attempt_id
+        )
+        == ()
+    )
+
+
+def test_attempts_still_being_checked_do_not_confirm_the_slowdown(gateway: InMemoryLoginLockoutGateway):
     _spread_failures(gateway, 4)
-    holder = gateway.register_attempt([ALICE], IP_B, T0)
+    right = gateway.register_attempt([ALICE], IP_B, T0)
     guess = gateway.register_attempt([ALICE], "192.0.2.1", T0)
-    assert guess.slowdown_started_for == (ALICE,)
 
-    gateway.record_successful_login(holder.attempt_id)
-
-    # The guess goes on to fail and its holder is told: the next guess must not tell them again.
-    assert gateway.register_attempt([ALICE], "192.0.2.2", T0).slowdown_started_for == ()
+    assert gateway.record_failed_login(guess.attempt_id) == ()
+    gateway.record_successful_login(right.attempt_id)
 
 
 def test_a_right_password_while_slowed_down_restores_the_wait_of_the_last_failure(
@@ -287,9 +316,10 @@ def test_an_attempt_reported_too_late_is_a_failure(gateway: InMemoryLoginLockout
 def test_a_threshold_of_zero_disables_the_slowdown():
     gateway = InMemoryLoginLockoutGateway(max_failures=3, lockout_seconds=60, email_slowdown_threshold=0)
 
-    decisions = _spread_failures(gateway, 50)
-
-    assert not any(decision.refused or decision.slowdown_started_for for decision in decisions)
+    for index in range(50):
+        decision = gateway.register_attempt([ALICE], f"198.51.100.{index}", T0)
+        assert not decision.refused
+        assert gateway.record_failed_login(decision.attempt_id) == ()
 
 
 # ── One attempt covering several emails ───────────────────────────────

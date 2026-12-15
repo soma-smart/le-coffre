@@ -9,18 +9,15 @@ class LoginAttemptDecision:
     """What to do with one attempt at a password.
 
     An admitted attempt carries ``attempt_id``, to hand back to
-    ``record_successful_login`` if the password proves right. A refused one
-    carries ``retry_after_seconds`` instead, always ``>= 1``. ``slowed_down``
-    tells a refusal of the email-wide slowdown from the lock on one address.
-    ``slowdown_started_for`` lists the emails, normalized, whose slowdown this
-    attempt started: their holders are told once the attempt proves to be a
-    failure, and only then.
+    ``record_successful_login`` or ``record_failed_login`` once the password is
+    checked. A refused one carries ``retry_after_seconds`` instead, always
+    ``>= 1``, the longest wait that applies. ``slowed_down`` tells a refusal of
+    the email-wide slowdown from the lock on one address.
     """
 
     attempt_id: int | None = None
     retry_after_seconds: int | None = None
     slowed_down: bool = False
-    slowdown_started_for: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.retry_after_seconds is not None and self.retry_after_seconds < 1:
@@ -63,5 +60,14 @@ class LoginLockoutGateway(Protocol):
         Clears its address's count for each of its emails, takes the attempt
         back from the email-wide slowdown and remembers the address as one the
         holder signs in from.
+        """
+        ...
+
+    def record_failed_login(self, attempt_id: int) -> tuple[str, ...]:
+        """The password of this admitted attempt proved wrong.
+
+        Returns the emails, normalized, whose slowdown this failure is the
+        first to confirm in the episode: their holders are to be told. Attempts
+        still being checked do not count towards that confirmation.
         """
         ...

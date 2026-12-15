@@ -299,6 +299,7 @@ def test_given_a_wrong_current_password_when_updating_then_the_attempt_counts_li
 
     assert login_lockout_gateway.attempts == [("user@example.com", "203.0.113.10")]
     assert login_lockout_gateway.successful_login_calls == []
+    assert login_lockout_gateway.failed_login_calls == [("user@example.com", "203.0.113.10")]
 
 
 def test_given_too_many_attempts_when_updating_then_refuse_without_checking_the_password(
@@ -344,7 +345,7 @@ def test_given_the_attempt_that_starts_a_slowdown_when_updating_then_announce_it
     domain_event_publisher,
 ):
     _user_with_password(password_credential_record_repository, password_hashing_gateway, user_repository)
-    login_lockout_gateway.trip_slowdown_on_next_attempt()
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
 
     with pytest.raises(InvalidCredentialsException):
         _change(use_case, "WrongPassword123!")
@@ -362,7 +363,7 @@ def test_given_the_attempt_that_starts_a_slowdown_when_the_current_password_is_r
     domain_event_publisher,
 ):
     _user_with_password(password_credential_record_repository, password_hashing_gateway, user_repository)
-    login_lockout_gateway.trip_slowdown_on_next_attempt()
+    login_lockout_gateway.confirm_slowdown_on_next_failure()
 
     _change(use_case, OLD_PASSWORD)
 
