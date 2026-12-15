@@ -16,7 +16,6 @@ from identity_access_management_context.domain.exceptions import (
     UserNotFoundException,
     UserNotOwnerOfGroupException,
 )
-from shared_kernel.domain.entities import AuthenticatedUser
 from tests.fakes.fake_domain_event_publisher import FakeDomainEventPublisher
 
 from ..fakes import FakeGroupMemberRepository, FakeGroupRepository, FakeUserRepository
@@ -69,7 +68,7 @@ def test_given_owner_when_adding_user_to_group_then_user_is_added_as_member(
     group_member_repository.add_member(group_id, owner_id, is_owner=True)
 
     command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=owner_id, roles=[]),
+        requester_id=owner_id,
         group_id=group_id,
         user_id=new_user_id,
     )
@@ -118,7 +117,7 @@ def test_given_non_owner_when_adding_user_to_group_then_raise_user_not_owner_exc
     group_member_repository.add_member(group_id, owner_id, is_owner=True)
 
     command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=non_owner_id, roles=[]),
+        requester_id=non_owner_id,
         group_id=group_id,
         user_id=new_user_id,
     )
@@ -151,7 +150,7 @@ def test_given_group_not_found_when_adding_user_then_raise_group_not_found_excep
     user_repository.save(user)
 
     command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=requester_id, roles=[]),
+        requester_id=requester_id,
         group_id=nonexistent_group_id,
         user_id=user_id,
     )
@@ -183,7 +182,7 @@ def test_given_user_not_found_when_adding_to_group_then_raise_user_not_found_exc
     group_member_repository.add_member(group_id, owner_id, is_owner=True)
 
     command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=owner_id, roles=[]),
+        requester_id=owner_id,
         group_id=group_id,
         user_id=nonexistent_user_id,
     )
@@ -222,7 +221,7 @@ def test_given_personal_group_when_adding_user_then_raise_cannot_modify_personal
     group_member_repository.add_member(group_id, owner_id, is_owner=True)
 
     command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=owner_id, roles=[]),
+        requester_id=owner_id,
         group_id=group_id,
         user_id=new_user_id,
     )
@@ -262,7 +261,7 @@ def test_given_user_already_member_when_adding_then_do_nothing(
     group_member_repository.add_member(group_id, existing_member_id, is_owner=False)
 
     command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=owner_id, roles=[]),
+        requester_id=owner_id,
         group_id=group_id,
         user_id=existing_member_id,
     )
@@ -293,9 +292,7 @@ def test_given_owner_when_adding_user_to_group_then_should_publish_user_added_to
     group_repository.save_group(group)
     group_member_repository.add_member(group_id, owner_id, is_owner=True)
 
-    command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=owner_id, roles=[]), group_id=group_id, user_id=new_user_id
-    )
+    command = AddUserToGroupCommand(requester_id=owner_id, group_id=group_id, user_id=new_user_id)
     use_case.execute(command)
 
     events = event_publisher.get_published_events_of_type(UserAddedToGroupEvent)
@@ -325,9 +322,7 @@ def test_given_owner_when_adding_user_to_group_then_should_store_user_added_to_g
     group_repository.save_group(group)
     group_member_repository.add_member(group_id, owner_id, is_owner=True)
 
-    command = AddUserToGroupCommand(
-        requesting_user=AuthenticatedUser(user_id=owner_id, roles=[]), group_id=group_id, user_id=new_user_id
-    )
+    command = AddUserToGroupCommand(requester_id=owner_id, group_id=group_id, user_id=new_user_id)
     use_case.execute(command)
 
     assert len(group_event_repository.events) == 1
@@ -353,36 +348,6 @@ def test_given_a_service_account_when_adding_it_to_a_group_then_it_is_refused(
     service_account_repository.create([account])
 
     with pytest.raises(UserNotFoundException):
-        use_case.execute(
-            AddUserToGroupCommand(
-                requesting_user=AuthenticatedUser(user_id=owner_id, roles=[]), group_id=group_id, user_id=account.id
-            )
-        )
+        use_case.execute(AddUserToGroupCommand(requester_id=owner_id, group_id=group_id, user_id=account.id))
 
     assert not group_member_repository.is_member(group_id, account.id)
-
-
-def test_given_an_admin_outside_the_group_when_adding_a_member_then_it_is_added_and_recorded(
-    use_case: AddUserToGroupUseCase,
-    user_repository: FakeUserRepository,
-    group_repository: FakeGroupRepository,
-    group_member_repository: FakeGroupMemberRepository,
-    group_event_repository,
-):
-    """How an admin hands over a group whose only member is leaving: add someone, then promote them."""
-    admin_id, owner_id, new_user_id, group_id = uuid4(), uuid4(), uuid4(), uuid4()
-    user_repository.save(User(id=new_user_id, username="next", email="next@example.com", name="Next"))
-    group_repository.save_group(Group(id=group_id, name="Finance", is_personal=False))
-    group_member_repository.add_member(group_id, owner_id, is_owner=True)
-
-    use_case.execute(
-        AddUserToGroupCommand(
-            requesting_user=AuthenticatedUser(user_id=admin_id, roles=["admin"]),
-            group_id=group_id,
-            user_id=new_user_id,
-        )
-    )
-
-    assert group_member_repository.is_member(group_id, new_user_id)
-    assert not group_member_repository.is_owner(group_id, new_user_id)
-    assert group_event_repository.events[-1]["actor_principal_id"] == admin_id

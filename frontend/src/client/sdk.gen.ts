@@ -1021,7 +1021,7 @@ export const createGroupGroupsPost = <ThrowOnError extends boolean = false>(opti
  * - **group_id**: ID of the group (path parameter)
  * - **user_id**: ID of the user to add as a member
  * - **Authorization**: Bearer token required (access_token cookie)
- * - **Permission**: Group owners and administrators can add members
+ * - **Permission**: Only group owners can add members
  *
  * The user will be added as a regular member (not an owner).
  * Cannot add members to personal groups.

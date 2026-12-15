@@ -1,11 +1,9 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from shared_kernel.domain.entities import AuthenticatedUser
-
 
 @dataclass
 class AddUserToGroupCommand:
-    requesting_user: AuthenticatedUser
+    requester_id: UUID
     group_id: UUID
     user_id: UUID

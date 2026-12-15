@@ -46,9 +46,9 @@ def test_given_the_only_owner_of_a_group_holding_passwords_when_deleted_then_it_
     assert "Empty" not in refused.json()["detail"]
     _login(client_factory, "leaver")
 
-    # The way out: the admin brings someone in and makes them an owner.
+    # The way out: the admin makes another member of the group an owner.
     successor_id = _create_user(admin, "successor")
-    assert admin.post(f"/api/groups/{finance_id}/members", json={"user_id": successor_id}).status_code == 201
+    assert leaver.post(f"/api/groups/{finance_id}/members", json={"user_id": successor_id}).status_code == 201
     assert admin.post(f"/api/groups/{finance_id}/owners", json={"user_id": successor_id}).status_code == 201
 
     assert admin.delete(f"/api/users/{leaver_id}").status_code == 204

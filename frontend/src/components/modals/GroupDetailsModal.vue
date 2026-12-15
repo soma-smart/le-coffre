@@ -383,9 +383,9 @@ watch(
               <span>{{ t('components.groupDetailsModal.members') }}</span>
             </h3>
 
-            <!-- Add Member Button (owners and admins, non-personal groups only) -->
+            <!-- Add Member Button (only for owners of non-personal groups) -->
             <Button
-              v-if="(isOwner || isAdmin) && !group.isPersonal"
+              v-if="isOwner && !group.isPersonal"
               :label="t('components.groupDetailsModal.addMemberButton')"
               icon="pi pi-user-plus"
               size="small"
