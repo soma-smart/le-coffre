@@ -9,6 +9,7 @@ from password_management_context.application.responses import (
     OneTimeLinkAuditItemResponse,
 )
 from password_management_context.application.services import OneTimeLinkAuditAssembler, PasswordReadAccessService
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.application.gateways import TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 
@@ -59,7 +60,11 @@ class ListMyOneTimeLinksUseCase(TracedUseCase):
         readable = self.password_read_access_service.readable_among(
             principal_id, (item.password_id for item in items), now
         )
-        return [
-            item if item.password_id in readable else replace(item, password_name=None, group_name=None)
-            for item in items
-        ]
+        return [item if item.password_id in readable else self._out_of_reach(item) for item in items]
+
+    @staticmethod
+    def _out_of_reach(item: OneTimeLinkAuditItemResponse) -> OneTimeLinkAuditItemResponse:
+        # Losing access is the caller's own story; any other reason tells what became of the password since.
+        reason = item.revocation_reason
+        own_reason = reason if reason == OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS else None
+        return replace(item, password_name=None, group_name=None, revocation_reason=own_reason)

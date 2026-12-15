@@ -469,6 +469,20 @@ def test_my_listing_says_a_link_was_revoked_because_i_lost_access(
     assert result.links[0].revocation_reason == "creator_lost_access"
 
 
+def test_my_listing_does_not_say_why_a_link_was_revoked_after_i_lost_access(
+    create_use_case, my_list_use_case, one_time_link_repository, group_access_gateway, owned_password
+):
+    created = _issue(create_use_case, user_id=ALICE)
+    group_access_gateway._group_owners[GROUP_ID].discard(ALICE)
+    one_time_link_repository.revoke_active_for_password(PASSWORD_ID, T0, OneTimeLinkRevocationReason.SECRET_CHANGED)
+
+    result = my_list_use_case.execute(ListMyOneTimeLinksCommand(requesting_principal_id=ALICE, include_inactive=True))
+
+    (item,) = result.links
+    assert item.id == created.id
+    assert item.revocation_reason is None
+
+
 # ── The rule this feature exists for ──────────────────────────────────
 
 
