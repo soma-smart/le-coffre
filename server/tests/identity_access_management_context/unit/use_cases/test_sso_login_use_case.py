@@ -9,7 +9,7 @@ from identity_access_management_context.application.commands import (
 from identity_access_management_context.application.use_cases import (
     SsoLoginUseCase,
 )
-from identity_access_management_context.domain.entities import SsoConfiguration, User
+from identity_access_management_context.domain.entities import PasswordCredentialRecord, SsoConfiguration, User
 from identity_access_management_context.domain.events import SsoLoginEvent
 from identity_access_management_context.domain.exceptions import (
     EmailAlreadyUsedException,
@@ -42,6 +42,7 @@ def use_case(
     sso_authenticator,
     sso_credential_record_repository: FakeSSOCredentialRecordRepository,
     user_repository: FakeUserRepository,
+    password_credential_record_repository,
     auth_session_repository,
     password_hashing_gateway: FakePasswordHashingGateway,
     token_gateway: FakeTokenGateway,
@@ -58,6 +59,7 @@ def use_case(
         sso_authenticator=sso_authenticator,
         sso_credential_record_repository=sso_credential_record_repository,
         user_repository=user_repository,
+        password_credential_record_repository=password_credential_record_repository,
         auth_session_repository=auth_session_repository,
         password_hashing_gateway=password_hashing_gateway,
         token_gateway=token_gateway,
@@ -560,3 +562,72 @@ async def test_given_a_first_sso_login_with_the_email_of_an_existing_user_then_i
 
     assert sso_credential_record_repository.get_by_subject("default", "subject-1") is None
     assert [user.id for user in user_repository.list_all()] == [existing.id]
+
+
+@pytest.mark.asyncio
+async def test_given_a_first_sso_login_with_the_email_of_an_existing_user_in_another_case_then_it_is_refused(
+    use_case: SsoLoginUseCase,
+    sso_gateway: FakeSsoGateway,
+    sso_credential_record_repository: FakeSSOCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+    sso_configuration_repository: FakeSsoConfigurationRepository,
+):
+    existing = User(id=uuid4(), username="alice", email="alice@example.com", name="Alice")
+    user_repository.save(existing)
+    sso_configuration_repository.save(
+        SsoConfiguration("client_id", "encrypted(client_secret)", "url", "auth", "token", "userinfo", None)
+    )
+    sso_gateway.set_valid_code(
+        "code", create_sso_user_from_provider("Alice@Example.com", "Alice", "subject-1", "default")
+    )
+
+    with pytest.raises(EmailAlreadyUsedException):
+        await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert [user.id for user in user_repository.list_all()] == [existing.id]
+
+
+@pytest.mark.asyncio
+async def test_given_a_first_sso_login_with_an_email_in_mixed_case_then_the_user_is_stored_in_lower_case(
+    use_case: SsoLoginUseCase,
+    sso_gateway: FakeSsoGateway,
+    user_repository: FakeUserRepository,
+    sso_configuration_repository: FakeSsoConfigurationRepository,
+):
+    sso_configuration_repository.save(
+        SsoConfiguration("client_id", "encrypted(client_secret)", "url", "auth", "token", "userinfo", None)
+    )
+    sso_gateway.set_valid_code(
+        "code", create_sso_user_from_provider("Jane.Smith@Example.com", "Jane", "s-2", "default")
+    )
+
+    response = await use_case.execute(SsoLoginCommand(code="code"))
+
+    (user,) = user_repository.list_all()
+    assert (user.email, user.username) == ("jane.smith@example.com", "jane.smith")
+    assert response.email == "jane.smith@example.com"
+
+
+@pytest.mark.asyncio
+async def test_given_a_first_sso_login_with_an_email_another_account_logs_in_with_then_it_is_refused(
+    use_case: SsoLoginUseCase,
+    sso_gateway: FakeSsoGateway,
+    user_repository: FakeUserRepository,
+    password_credential_record_repository,
+    sso_configuration_repository: FakeSsoConfigurationRepository,
+):
+    """The address would show the new user but sign the other account in."""
+    alice = User(id=uuid4(), username="alice", email="alice@example.com", name="Alice")
+    user_repository.save(alice)
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=alice.id, email="bob@example.com", password_hash=b"hash")
+    )
+    sso_configuration_repository.save(
+        SsoConfiguration("client_id", "encrypted(client_secret)", "url", "auth", "token", "userinfo", None)
+    )
+    sso_gateway.set_valid_code("code", create_sso_user_from_provider("Bob@Example.com", "Bob", "s-3", "default"))
+
+    with pytest.raises(EmailAlreadyUsedException):
+        await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert [user.id for user in user_repository.list_all()] == [alice.id]

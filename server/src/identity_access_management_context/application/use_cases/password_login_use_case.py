@@ -22,7 +22,7 @@ from identity_access_management_context.domain.exceptions import (
     AdminNotFoundException,
     InvalidCredentialsException,
 )
-from identity_access_management_context.domain.value_objects import PasswordCredential
+from identity_access_management_context.domain.value_objects import EmailAddress, PasswordCredential
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 from shared_kernel.domain.exceptions import (
@@ -62,22 +62,23 @@ class PasswordLoginUseCase(TracedUseCase):
         self._login_lockout_gateway = login_lockout_gateway
 
     def execute(self, command: AdminLoginCommand) -> AdminLoginResponse:
+        email = EmailAddress(command.email).value
         now = self._time_provider.get_current_time()
 
         # Gate on lockout BEFORE touching the repository or bcrypt — a locked
         # account's latency must match any other 401 so the response time does
         # not leak account state.
-        lockout_status = self._login_lockout_gateway.is_locked(command.email, now)
+        lockout_status = self._login_lockout_gateway.is_locked(email, now)
         if lockout_status is not None:
-            logger.warning("Login blocked for email=%s reason='Account locked'", command.email)
-            event = AdminLoginFailedEvent(email=command.email, reason="Account locked")
+            logger.warning("Login blocked for email=%s reason='Account locked'", email)
+            event = AdminLoginFailedEvent(email=email, reason="Account locked")
             self._event_publisher.publish(event)
             self._admin_event_repository.append_event(
                 event_id=event.event_id,
                 event_type=type(event).__name__,
                 occurred_on=event.occurred_on,
                 actor_principal_id=None,
-                event_data={"email": command.email, "reason": "Account locked"},
+                event_data={"email": email, "reason": "Account locked"},
             )
             raise AccountLockedException(retry_after_seconds=lockout_status.retry_after_seconds)
 
@@ -86,7 +87,7 @@ class PasswordLoginUseCase(TracedUseCase):
         def _lookup_and_verify() -> User:
             try:
                 principal = self._password_authenticator.authenticate(
-                    PasswordCredential(email=command.email, password=command.password)
+                    PasswordCredential(email=email, password=command.password)
                 )
                 if not isinstance(principal, User):
                     # Only users open a session: any other principal answers like an unknown email.
@@ -94,17 +95,17 @@ class PasswordLoginUseCase(TracedUseCase):
                 return principal
             except CredentialAuthenticationError as error:
                 reason = FAILURE_REASONS.get(type(error), "Authentication failed")
-                logger.warning("Login failed for email=%s reason='%s'", command.email, reason)
-                event = AdminLoginFailedEvent(email=command.email, reason=reason)
+                logger.warning("Login failed for email=%s reason='%s'", email, reason)
+                event = AdminLoginFailedEvent(email=email, reason=reason)
                 self._event_publisher.publish(event)
                 self._admin_event_repository.append_event(
                     event_id=event.event_id,
                     event_type=type(event).__name__,
                     occurred_on=event.occurred_on,
                     actor_principal_id=None,
-                    event_data={"email": command.email, "reason": reason},
+                    event_data={"email": email, "reason": reason},
                 )
-                self._try_record_failed_login(command.email, now)
+                self._try_record_failed_login(email, now)
                 if isinstance(error, RejectedCredentialError):
                     raise InvalidCredentialsException("Invalid credentials") from error
                 # An orphaned credential answers exactly like an unknown email, so the
@@ -115,18 +116,18 @@ class PasswordLoginUseCase(TracedUseCase):
         user = _lookup_and_verify()
 
         # The credential was found by this email, so it is the one it holds.
-        self._try_record_successful_login(command.email)
+        self._try_record_successful_login(email)
 
         token = self._token_gateway.generate_token(
             principal_id=user.id,
-            email=command.email,
+            email=email,
             roles=user.roles,
             claims={"display_name": user.name},
         )
 
         refresh_token = self._token_gateway.generate_refresh_token(
             principal_id=user.id,
-            email=command.email,
+            email=email,
             roles=user.roles,
         )
         if refresh_token.jti is not None:
@@ -136,21 +137,21 @@ class PasswordLoginUseCase(TracedUseCase):
                 created_at=now,
             )
 
-        event = AdminLoginEvent(admin_id=user.id, email=command.email)
+        event = AdminLoginEvent(admin_id=user.id, email=email)
         self._event_publisher.publish(event)
         self._admin_event_repository.append_event(
             event_id=event.event_id,
             event_type=type(event).__name__,
             occurred_on=event.occurred_on,
             actor_principal_id=user.id,
-            event_data={"email": command.email},
+            event_data={"email": email},
         )
 
         return AdminLoginResponse(
             jwt_token=token.value,
             refresh_token=refresh_token.value,
             admin_id=user.id,
-            email=command.email,
+            email=email,
         )
 
     def _try_record_failed_login(self, email: str, now: datetime) -> None:

@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -604,3 +604,24 @@ def test_should_refuse_credentials_that_outlived_their_user(
     assert login_lockout_gateway.failed_login_calls == [email]
     events = event_publisher.get_published_events_of_type(AdminLoginFailedEvent)
     assert [e.reason for e in events] == ["Orphaned credentials"]
+
+
+def test_given_the_email_in_another_case_when_logging_in_then_the_account_is_found_and_counted_as_itself(
+    use_case: PasswordLoginUseCase,
+    password_credential_record_repository: FakePasswordCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+    login_lockout_gateway: FakeLoginLockoutGateway,
+):
+    user_id = uuid4()
+    password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=user_id, email="bob@example.com", password_hash=b"hashed(secure123!)")
+    )
+    user_repository.save(User(id=user_id, username="bob", email="bob@example.com", name="Bob", roles=[]))
+
+    with pytest.raises(InvalidCredentialsException):
+        use_case.execute(AdminLoginCommand(email=" BOB@example.com", password="wrong"))
+    response = use_case.execute(AdminLoginCommand(email="Bob@Example.COM", password="secure123!"))
+
+    assert response.admin_id == user_id
+    assert login_lockout_gateway.failed_login_calls == ["bob@example.com"]
+    assert login_lockout_gateway.successful_login_calls == ["bob@example.com"]

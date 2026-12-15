@@ -41,7 +41,8 @@ class FakeUserRepository(UserRepository):
         return len(self.storage)
 
     def save(self, user: User) -> None:
-        if any(u.username == user.username for u in self.storage.values()):
+        # As the unique indexes do: a username, or an email, held by another user.
+        if any(u.username == user.username or u.email == user.email for u in self.storage.values()):
             raise UserAlreadyExistsError(user.username)
         self.storage[user.id] = user
 
