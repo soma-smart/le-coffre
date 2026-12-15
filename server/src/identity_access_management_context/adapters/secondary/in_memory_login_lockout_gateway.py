@@ -129,7 +129,7 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
             if attempt is None:
                 return
             for key in attempt.emails:
-                self._pairs.pop((key, attempt.client_ip), None)
+                self._reset_pair((key, attempt.client_ip))
                 self._known_until[(key, attempt.client_ip)] = attempt.registered_at + KNOWN_ADDRESS_TTL
             for key in attempt.counted_on_email:
                 self._take_back(key, attempt_id)
@@ -221,6 +221,21 @@ class InMemoryLoginLockoutGateway(LoginLockoutGateway):
         # 1 s at the threshold, doubling with each further failure, capped at the lock duration.
         wait = min(timedelta(seconds=2 ** min(beyond, 30)), self._lockout_duration)
         email_entry.next_allowed_at = now + wait
+
+    def _reset_pair(self, key: tuple[str, str]) -> None:
+        """Clear the pair's count after a success, keeping the attempts on it still being checked."""
+        email, client_ip = key
+        still_checked = sum(
+            1 for attempt in self._pending.values() if attempt.client_ip == client_ip and email in attempt.emails
+        )
+        if not still_checked:
+            self._pairs.pop(key, None)
+            return
+        pair = self._pairs.get(key)
+        if pair is None or still_checked >= self._max_failures:
+            return
+        pair.attempts = still_checked
+        pair.locked_until = None
 
     def _take_back(self, key: str, attempt_id: int) -> None:
         email_entry = self._emails.get(key)
