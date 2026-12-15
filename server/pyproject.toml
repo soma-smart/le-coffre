@@ -24,7 +24,7 @@ dev = [
   "pytest-asyncio>=1.5.0",
   "pytest-watcher>=0.6.3",
   "pytest-xdist>=3.8.0",
-  "ruff>=0.17.6",
+  "ruff>=0.17.7",
   "smtpdfix>=0.5.3",
 ]
 monitoring = [
@@ -35,7 +35,7 @@ monitoring = [
     "opentelemetry-sdk>=1.45.1",
 ]
 sqlite = ["sqlite-utils==3.39.1"]
-postgres = ["psycopg2==2.9.13", "psycopg[binary]==3.3.9"]
+postgres = ["psycopg2==2.9.13", "psycopg[binary]==3.3.10"]
 
 [tool.uv]
 # Pin urllib3, a transitive dependency of both `requests` and `sentry-sdk`
