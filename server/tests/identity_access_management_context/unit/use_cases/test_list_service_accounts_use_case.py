@@ -181,6 +181,33 @@ def test_given_an_account_unused_past_the_limit_when_listing_then_it_shows_as_ex
     assert (summary.expires_if_unused_at, summary.idle_expired) == (NOW + INACTIVITY, True)
 
 
+def test_given_an_undated_token_when_listing_then_its_expiry_counts_from_the_last_rotation(
+    create_use_case, use_case, owner, groups, token_credential_record_repository, service_account_event_repository
+):
+    created = create_use_case.execute(
+        CreateServiceAccountCommand(requesting_user=owner, group_id=GROUP_ID, name="nightly")
+    )
+    service_account_event_repository.extend([_rotated_by(OWNER_ID, created.id)])
+    # As a version that did not date the token issued it.
+    token_credential_record_repository.credential_records[0].last_used_at = None
+
+    summary = _list(use_case, owner).items[0]
+
+    assert (summary.expires_if_unused_at, summary.idle_expired) == (LATER + INACTIVITY, False)
+
+
+def test_given_an_undated_token_without_any_history_when_listing_then_it_shows_as_expired(
+    create_use_case, use_case, owner, groups, token_credential_record_repository, service_account_event_repository
+):
+    create_use_case.execute(CreateServiceAccountCommand(requesting_user=owner, group_id=GROUP_ID, name="nightly"))
+    token_credential_record_repository.credential_records[0].last_used_at = None
+    service_account_event_repository.events.clear()
+
+    summary = _list(use_case, owner).items[0]
+
+    assert summary.idle_expired is True
+
+
 def test_given_the_limit_turned_off_when_listing_then_no_account_expires(
     create_use_case, build_use_case, owner, groups, time_provider
 ):

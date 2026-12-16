@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime
 from typing import override
@@ -18,7 +19,7 @@ from identity_access_management_context.application.responses import (
     ServiceAccountSummaryResponse,
 )
 from identity_access_management_context.application.services import ServiceAccountPermissionService
-from identity_access_management_context.domain.entities import ServiceAccount
+from identity_access_management_context.domain.entities import ServiceAccount, TokenCredentialRecord
 from identity_access_management_context.domain.events import ServiceAccountsListedEvent
 from identity_access_management_context.domain.value_objects import ServiceAccountTokenInactivity
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
@@ -77,16 +78,33 @@ class ListServiceAccountsUseCase(
 
         return self._group_member_repository.get_group_ids_owned_by(command.requesting_user.user_id)
 
-    def _expiry_deadlines(self, accounts: Sequence[ServiceAccount]) -> dict[UUID, datetime]:
-        """When each active account stops authenticating unless used before, for those that ever will."""
-        active_ids = [account.id for account in accounts if account.is_active]
+    def _expiry(
+        self, accounts: Sequence[ServiceAccount], facts: Sequence[ServiceAccountLifecycleFacts], now: datetime
+    ) -> tuple[dict[UUID, datetime], set[UUID]]:
+        """When each active account stops authenticating unless used before, and which already have."""
+        issued_at = {
+            account.id: fact.last_rotated_at or fact.created_at
+            for account, fact in zip(accounts, facts, strict=True)
+            if account.is_active
+        }
+        records_by_account: dict[UUID, list[TokenCredentialRecord]] = defaultdict(list)
+        for record in self._token_credential_record_repository.list_by_principal_ids(list(issued_at)):
+            records_by_account[record.principal_id].append(record)
+
         deadlines: dict[UUID, datetime] = {}
-        for record in self._token_credential_record_repository.list_by_principal_ids(active_ids):
-            deadline = self._inactivity.deadline(record.last_used_at)
-            if deadline is not None:
-                # The latest one: an account works as long as any of its tokens does.
-                deadlines[record.principal_id] = max(deadline, deadlines.get(record.principal_id, deadline))
-        return deadlines
+        idle: set[UUID] = set()
+        for account_id, records in records_by_account.items():
+            # The latest one: an account works as long as any of its tokens does.
+            account_deadlines = [
+                deadline
+                for record in records
+                if (deadline := self._inactivity.deadline(record.last_used_at, issued_at[account_id])) is not None
+            ]
+            if account_deadlines:
+                deadlines[account_id] = max(account_deadlines)
+            if all(self._inactivity.is_idle(record.last_used_at, issued_at[account_id], now) for record in records):
+                idle.add(account_id)
+        return deadlines, idle
 
     @override
     def _execute(
@@ -105,8 +123,7 @@ class ListServiceAccountsUseCase(
             user = self._user_repository.get_by_id(creator_id)
             display_names[creator_id] = user.name if user is not None else None
 
-        now = self._time_provider.get_current_time()
-        deadlines = self._expiry_deadlines(accounts)
+        deadlines, idle = self._expiry(accounts, facts, self._time_provider.get_current_time())
 
         # One membership query for every listed group, rather than one per group.
         issuer_pairs = {
@@ -133,7 +150,7 @@ class ListServiceAccountsUseCase(
                 last_rotated_at=fact.last_rotated_at,
                 last_used_at=account.last_used_at,
                 expires_if_unused_at=deadlines.get(account.id),
-                idle_expired=account.id in deadlines and now >= deadlines[account.id],
+                idle_expired=account.id in idle,
                 issued_by_former_member=issued_by_former_member(account, fact),
             )
             for account, fact in zip(accounts, facts, strict=True)

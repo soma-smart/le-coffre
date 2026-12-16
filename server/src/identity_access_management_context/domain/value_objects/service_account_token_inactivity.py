@@ -23,12 +23,19 @@ class ServiceAccountTokenInactivity:
             raise InvalidTokenInactivityLimitError(seconds)
         return cls(max_idle=timedelta(seconds=seconds) if seconds else None)
 
-    def deadline(self, last_used_at: datetime | None) -> datetime | None:
-        """When a token last used (or issued) at `last_used_at` stops working, unless used before."""
-        if self.max_idle is None or last_used_at is None:
-            return None
-        return last_used_at + self.max_idle
+    def deadline(self, last_used_at: datetime | None, issued_at: datetime | None) -> datetime | None:
+        """When a token stops working unless used before, counted from its last use or else its issuance.
 
-    def is_idle(self, last_used_at: datetime | None, now: datetime) -> bool:
-        deadline = self.deadline(last_used_at)
-        return deadline is not None and now >= deadline
+        None if it never will, and also if neither date is known: such a token is already idle.
+        """
+        clock_start = last_used_at or issued_at
+        if self.max_idle is None or clock_start is None:
+            return None
+        return clock_start + self.max_idle
+
+    def is_idle(self, last_used_at: datetime | None, issued_at: datetime | None, now: datetime) -> bool:
+        if self.max_idle is None:
+            return False
+        deadline = self.deadline(last_used_at, issued_at)
+        # Undated: nothing shows the token is recent, and renewing it gives a dated one.
+        return deadline is None or now >= deadline

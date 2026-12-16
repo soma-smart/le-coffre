@@ -426,7 +426,9 @@ class TokenAuthenticationFailureReason(StrEnum):
     MALFORMED_TOKEN = "malformed_token"  # noqa: S105
     UNKNOWN_TOKEN = "unknown_token"  # noqa: S105
     UNUSABLE_TOKEN = "unusable_token"  # noqa: S105
-    """Expired, or unused for too long."""
+    """Expired, or unused for longer than its own limit."""
+    IDLE_TOKEN = "idle_token"  # noqa: S105
+    """A service account's token unused for longer than the limit they all share."""
     PRINCIPAL_NOT_ALLOWED = "principal_not_allowed"
     INACTIVE_PRINCIPAL = "inactive_principal"
 

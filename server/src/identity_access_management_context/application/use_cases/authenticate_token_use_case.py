@@ -1,9 +1,10 @@
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from identity_access_management_context.application.commands import AuthenticateTokenCommand
 from identity_access_management_context.application.gateways import (
     AdminEventRepository,
+    ServiceAccountEventRepository,
     ServiceAccountRepository,
     TokenCredentialRecordRepository,
 )
@@ -31,7 +32,8 @@ class AuthenticateTokenUseCase(TracedUseCase):
 
     Raises:
         TokenAuthenticationError: for a missing, malformed, unknown, expired or
-            idle token (a service account's idles under one limit for them all),
+            idle token (a service account's idles under one limit for them all,
+            counted from its issuance when it was never dated),
             for a principal of another kind than required, or for an
             inactive service account. Only its reason differs, and errors are
             re-raised `from None` so the presented value never travels in a
@@ -43,6 +45,7 @@ class AuthenticateTokenUseCase(TracedUseCase):
         token_authenticator: TokenAuthenticator,
         token_credential_record_repository: TokenCredentialRecordRepository,
         service_account_repository: ServiceAccountRepository,
+        service_account_event_repository: ServiceAccountEventRepository,
         event_publisher: DomainEventPublisher,
         admin_event_repository: AdminEventRepository,
         time_provider: TimeGateway,
@@ -52,6 +55,7 @@ class AuthenticateTokenUseCase(TracedUseCase):
         self._token_authenticator = token_authenticator
         self._token_credential_record_repository = token_credential_record_repository
         self._service_account_repository = service_account_repository
+        self._service_account_event_repository = service_account_event_repository
         self._event_publisher = event_publisher
         self._admin_event_repository = admin_event_repository
         self._time_provider = time_provider
@@ -112,10 +116,8 @@ class AuthenticateTokenUseCase(TracedUseCase):
         if isinstance(principal, ServiceAccount) and not principal.is_active:
             raise TokenAuthenticationError(Reason.INACTIVE_PRINCIPAL, principal.id)
         now = self._time_provider.get_current_time()
-        if isinstance(principal, ServiceAccount) and self._service_account_token_inactivity.is_idle(
-            credential_record.last_used_at, now
-        ):
-            raise TokenAuthenticationError(Reason.UNUSABLE_TOKEN, principal.id)
+        if isinstance(principal, ServiceAccount) and self._is_idle(principal, credential_record, now):
+            raise TokenAuthenticationError(Reason.IDLE_TOKEN, principal.id)
 
         # Best-effort: recording the use must never fail an authentication that succeeded.
         try:
@@ -138,6 +140,14 @@ class AuthenticateTokenUseCase(TracedUseCase):
             credential_id=credential_record.id,
             read_only=credential_record.read_only or kind != "user",
         )
+
+    def _is_idle(self, account: ServiceAccount, credential_record: TokenCredentialRecord, now: datetime) -> bool:
+        issued_at = None
+        if credential_record.last_used_at is None and self._service_account_token_inactivity.max_idle is not None:
+            # Only a version that did not date tokens leaves one undated: the account's history dates it.
+            (facts,) = self._service_account_event_repository.get_lifecycle_facts([account.id])
+            issued_at = facts.last_rotated_at or facts.created_at
+        return self._service_account_token_inactivity.is_idle(credential_record.last_used_at, issued_at, now)
 
     def _is_first_use(
         self, account: ServiceAccount, credential_record: TokenCredentialRecord, token: TokenCredential

@@ -7,6 +7,10 @@ from identity_access_management_context.application.commands import Authenticate
 from identity_access_management_context.application.services.authentication import TokenAuthenticator
 from identity_access_management_context.application.use_cases import AuthenticateTokenUseCase
 from identity_access_management_context.domain.entities import ServiceAccount, TokenCredentialRecord, User
+from identity_access_management_context.domain.events import (
+    ServiceAccountCreatedEvent,
+    ServiceAccountTokenRotatedEvent,
+)
 from identity_access_management_context.domain.exceptions import TokenAuthenticationError
 from identity_access_management_context.domain.value_objects import TokenCredential
 from shared_kernel.domain.exceptions import CredentialAuthenticationError
@@ -23,6 +27,7 @@ def build_use_case(
     admin_event_repository,
     time_provider,
     service_account_repository,
+    service_account_event_repository,
 ):
     def build(inactivity: timedelta = INACTIVITY):
         return AuthenticateTokenUseCase(
@@ -33,6 +38,7 @@ def build_use_case(
             ),
             token_credential_record_repository,
             service_account_repository,
+            service_account_event_repository,
             event_publisher,
             admin_event_repository,
             time_provider,
@@ -147,10 +153,88 @@ def test_given_a_service_account_token_unused_for_the_whole_limit_when_authentic
     with pytest.raises(TokenAuthenticationError) as error:
         use_case.execute(AuthenticateTokenCommand(token=token.value))
 
-    assert error.value.reason == "unusable_token"
+    assert error.value.reason == "idle_token"
     (entry,) = admin_event_repository.events
     assert entry["event_data"]["principal_id"] == str(account.id)
     assert account.last_used_at is None, "a refused token is not a use"
+
+
+def _undated_service_account_token(service_account_repository, token_credential_record_repository):
+    """As a version that did not date the token issued it."""
+    account = ServiceAccount.create(group_id=uuid4(), name="nightly-backup")
+    service_account_repository.create([account])
+    token = TokenCredential.generate()
+    token_credential_record_repository.create([TokenCredentialRecord(principal_id=account.id, token_hash=token.hash)])
+    return account, token
+
+
+def _history(account, *events):
+    return [
+        event_class(
+            event_id=uuid4(),
+            occurred_on=occurred_on,
+            actor_principal_id=uuid4(),
+            service_account_id=account.id,
+            service_account_name=account.name,
+            group_id=account.group_id,
+            group_name="Platform",
+        )
+        for event_class, occurred_on in events
+    ]
+
+
+def test_given_an_undated_token_when_the_limit_passes_since_its_rotation_then_it_is_refused(
+    use_case,
+    service_account_repository,
+    token_credential_record_repository,
+    service_account_event_repository,
+    time_provider,
+):
+    created_at = time_provider.get_current_time()
+    rotated_at = created_at + INACTIVITY / 2
+    account, token = _undated_service_account_token(service_account_repository, token_credential_record_repository)
+    service_account_event_repository.extend(
+        _history(account, (ServiceAccountCreatedEvent, created_at), (ServiceAccountTokenRotatedEvent, rotated_at))
+    )
+    time_provider.set_current_time(rotated_at + INACTIVITY - timedelta(seconds=1))
+    assert use_case.execute(AuthenticateTokenCommand(token=token.value)).principal_id == account.id
+    token_credential_record_repository.credential_records[0].last_used_at = None
+    time_provider.set_current_time(rotated_at + INACTIVITY)
+
+    with pytest.raises(TokenAuthenticationError) as error:
+        use_case.execute(AuthenticateTokenCommand(token=token.value))
+
+    assert error.value.reason == "idle_token"
+
+
+def test_given_an_undated_token_never_rotated_when_the_limit_passes_since_creation_then_it_is_refused(
+    use_case,
+    service_account_repository,
+    token_credential_record_repository,
+    service_account_event_repository,
+    time_provider,
+):
+    created_at = time_provider.get_current_time()
+    account, token = _undated_service_account_token(service_account_repository, token_credential_record_repository)
+    service_account_event_repository.extend(_history(account, (ServiceAccountCreatedEvent, created_at)))
+    time_provider.set_current_time(created_at + INACTIVITY)
+
+    with pytest.raises(TokenAuthenticationError) as error:
+        use_case.execute(AuthenticateTokenCommand(token=token.value))
+
+    assert error.value.reason == "idle_token"
+
+
+def test_given_an_undated_token_without_any_history_when_authenticating_then_it_is_refused(
+    use_case, service_account_repository, token_credential_record_repository
+):
+    """Nothing shows the token is recent: renewing it gives a dated one."""
+    _, token = _undated_service_account_token(service_account_repository, token_credential_record_repository)
+
+    with pytest.raises(TokenAuthenticationError) as error:
+        use_case.execute(AuthenticateTokenCommand(token=token.value))
+
+    assert error.value.reason == "idle_token"
 
 
 def test_given_a_service_account_token_used_just_within_the_limit_when_authenticating_then_it_is_accepted(
@@ -275,13 +359,16 @@ def test_given_recording_the_use_fails_when_authenticating_then_the_caller_is_st
     use_case,
     service_account_repository,
     token_credential_record_repository,
+    time_provider,
     request,
     monkeypatch,
     caplog,
     repository,
     write,
 ):
-    account, token = _service_account_with_token(service_account_repository, token_credential_record_repository, None)
+    account, token = _service_account_with_token(
+        service_account_repository, token_credential_record_repository, time_provider.get_current_time()
+    )
 
     def fail(*_args):
         # As a database error does, with the statement's parameters.
