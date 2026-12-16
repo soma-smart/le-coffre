@@ -19,6 +19,8 @@ class ServiceAccountLifecycleFacts:
     created_at: datetime | None
     created_by_principal_id: UUID | None
     last_rotated_at: datetime | None
+    token_issued_by_principal_id: UUID | None
+    """Who issued the current token: the last rotator, or else the creator."""
 
 
 class ServiceAccountEventRepository(Protocol):

@@ -131,6 +131,7 @@ function toServiceAccount(dto: ServiceAccountSummary): ServiceAccount {
     revokedAt: dto.revoked_at ?? null,
     lastUsedAt: dto.last_used_at ?? null,
     lastRotatedAt: dto.last_rotated_at ?? null,
+    issuedByFormerMember: dto.issued_by_former_member,
   }
 }
 

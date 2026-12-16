@@ -22,6 +22,8 @@ export interface ServiceAccount {
   revokedAt: string | null
   lastUsedAt: string | null
   lastRotatedAt: string | null
+  /** The current token was issued by someone no longer in the group; renewing it clears this. */
+  issuedByFormerMember: boolean
 }
 
 export interface CreatedServiceAccount {

@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from typing import Protocol
 from uuid import UUID
 
@@ -39,6 +40,10 @@ class GroupMemberRepository(Protocol):
 
     def get_members(self, group_id: UUID) -> list[GroupMember]:
         """Get all members of a group."""
+        ...
+
+    def memberships_among(self, pairs: Collection[tuple[UUID, UUID]]) -> set[tuple[UUID, UUID]]:
+        """Return the (group_id, principal_id) pairs that are current memberships, owners included."""
         ...
 
     def get_group_ids_owned_by(self, principal_id: UUID) -> list[UUID]:

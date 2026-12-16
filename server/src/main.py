@@ -75,6 +75,7 @@ from identity_access_management_context.domain.events import (
     ExtensionPairedEvent,
     LoginAttemptsSlowedEvent,
     OwnerAddedToGroupEvent,
+    ServiceAccountIssuerLeftGroupEvent,
     UserDeletedEvent,
 )
 from monitoring import setup_logging, setup_monitoring
@@ -82,6 +83,7 @@ from notification_context.adapters.primary.events import (
     ExtensionPairedEventSubscriber,
     GroupOwnerPromotedEventSubscriber,
     LoginAttemptsSlowedEventSubscriber,
+    ServiceAccountIssuerLeftEventSubscriber,
     UserDeletedEventSubscriber,
     VaultStateChangedEventSubscriber,
 )
@@ -95,6 +97,7 @@ from notification_context.application.use_cases import (
     NotifyExtensionPairedUseCase,
     NotifyGroupOwnerPromotedUseCase,
     NotifyLoginAttemptsSlowedUseCase,
+    NotifyServiceAccountIssuerLeftUseCase,
 )
 from password_management_context.adapters.primary.fastapi.routes import (
     get_password_management_router,
@@ -315,6 +318,18 @@ async def lifespan(app: FastAPI):
     extension_paired_subscriber = ExtensionPairedEventSubscriber(notify_extension_paired_use_case)
     domain_event_publisher.subscribe(ExtensionPairedEvent, extension_paired_subscriber.handle)
 
+    # Notification: someone left a group holding service account tokens they issued
+    # (subscribes to ServiceAccountIssuerLeftGroupEvent). Tells the remaining owners what to renew.
+    notify_issuer_left_use_case = NotifyServiceAccountIssuerLeftUseCase(
+        PrivateApiRecipientGateway(UserContactInfoApi(session_maker=SessionLocal)), email_gateway, app_base_url=base_url
+    )
+    # Its own executor: one email batch per group, sent off the departure request.
+    group_notification_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="group-notifications")
+    issuer_left_subscriber = ServiceAccountIssuerLeftEventSubscriber(
+        notify_issuer_left_use_case, executor=group_notification_executor
+    )
+    domain_event_publisher.subscribe(ServiceAccountIssuerLeftGroupEvent, issuer_left_subscriber.handle)
+
     # Notification: failed sign-ins on one email reached the slowdown threshold
     # (subscribes to LoginAttemptsSlowedEvent, once per episode).
     notify_login_attempts_slowed_use_case = NotifyLoginAttemptsSlowedUseCase(
@@ -401,6 +416,7 @@ async def lifespan(app: FastAPI):
     await asyncio.gather(
         _shutdown_notification_executor(vault_notification_executor, NOTIFICATION_SHUTDOWN_TIMEOUT_SECONDS),
         _shutdown_notification_executor(login_notification_executor, NOTIFICATION_SHUTDOWN_TIMEOUT_SECONDS),
+        _shutdown_notification_executor(group_notification_executor, NOTIFICATION_SHUTDOWN_TIMEOUT_SECONDS),
     )
     logger.info("Application shutting down")
     # Flush and shut down OTel providers to avoid losing buffered spans/metrics/logs

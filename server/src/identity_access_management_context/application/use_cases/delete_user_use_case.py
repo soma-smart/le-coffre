@@ -15,6 +15,7 @@ from identity_access_management_context.application.gateways import (
 from identity_access_management_context.application.services import (
     REVOCATION_REASON_USER_DELETED,
     ExtensionRevocationRecordingService,
+    ServiceAccountDepartureNoticeService,
     ServiceAccountRevocationService,
 )
 from identity_access_management_context.domain.entities import Group, PersonalGroup
@@ -45,6 +46,7 @@ class DeleteUserUseCase(TracedUseCase):
         auth_session_repository: AuthSessionRepository,
         service_account_revocation_service: ServiceAccountRevocationService,
         group_usage_gateway: GroupUsageGateway,
+        service_account_departure_notice_service: ServiceAccountDepartureNoticeService,
     ):
         self.user_repository = user_repository
         self.group_repository = group_repository
@@ -58,6 +60,7 @@ class DeleteUserUseCase(TracedUseCase):
         self._auth_session_repository = auth_session_repository
         self._service_account_revocation_service = service_account_revocation_service
         self._group_usage_gateway = group_usage_gateway
+        self._service_account_departure_notice_service = service_account_departure_notice_service
 
     def execute(self, command: DeleteUserCommand) -> None:
         AdminPermissionChecker().ensure_admin(command.requesting_user, "delete users")
@@ -66,16 +69,23 @@ class DeleteUserUseCase(TracedUseCase):
         # Refused before any side effect. A service account's id would otherwise lose
         # its token below, then fail on the missing user row: an active account left
         # with no token, that its owners cannot renew.
-        if self.user_repository.get_by_id(user_id) is None:
+        user = self.user_repository.get_by_id(user_id)
+        if user is None:
             raise UserNotFoundError(user_id)
 
-        orphaned_groups = [
-            group
-            for group in self.group_repository.get_all()
-            if not group.is_personal
-            and self.group_member_repository.is_owner(group.id, user_id)
-            and self.group_member_repository.count_owners(group.id) == 1
-        ]
+        orphaned_groups: list[Group] = []
+        surviving_groups: list[Group] = []
+        for group in self.group_repository.get_all():
+            if group.is_personal or not self.group_member_repository.is_member(group.id, user_id):
+                continue
+            if (
+                self.group_member_repository.is_owner(group.id, user_id)
+                and self.group_member_repository.count_owners(group.id) == 1
+            ):
+                orphaned_groups.append(group)
+            else:
+                surviving_groups.append(group)
+
         # A group still in use would lose its passwords along with its last owner,
         # so the admin hands it to another owner first. Refused before any side effect.
         still_used = sorted(
@@ -157,3 +167,9 @@ class DeleteUserUseCase(TracedUseCase):
         # Delete personal group after event (so password context can clean up)
         if personal_group:
             self.group_repository.delete_group(personal_group.id)
+
+        # Last: a failed notice must not leave the deletion half done.
+        try:
+            self._service_account_departure_notice_service.notify_departure(user_id, user.name, surviving_groups)
+        except Exception:
+            logger.exception("Could not notify owners after a user deletion", extra={"user_id": str(user_id)})

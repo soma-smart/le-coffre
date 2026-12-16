@@ -11,6 +11,8 @@ from identity_access_management_context.application.gateways import (
     OneTimeLinkRevocationGateway,
     UserRepository,
 )
+from identity_access_management_context.application.services import ServiceAccountDepartureNoticeService
+from identity_access_management_context.domain.entities import Group
 from identity_access_management_context.domain.events import UserRemovedFromGroupEvent
 from identity_access_management_context.domain.exceptions import (
     CannotModifyPersonalGroupException,
@@ -35,6 +37,7 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         event_publisher: DomainEventPublisher,
         group_event_repository: GroupEventRepository,
         one_time_link_revocation_gateway: OneTimeLinkRevocationGateway,
+        service_account_departure_notice_service: ServiceAccountDepartureNoticeService,
     ):
         self.user_repository = user_repository
         self.group_repository = group_repository
@@ -42,6 +45,7 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         self._event_publisher = event_publisher
         self._group_event_repository = group_event_repository
         self._one_time_link_revocation_gateway = one_time_link_revocation_gateway
+        self._service_account_departure_notice_service = service_account_departure_notice_service
 
     def execute(self, command: RemoveUserFromGroupCommand) -> None:
         group = self.group_repository.get_by_id(command.group_id)
@@ -61,7 +65,7 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         if not self.group_member_repository.is_owner(command.group_id, command.user_id):
             # Conditional delete: a promotion since the read above leaves the row in place.
             if self.group_member_repository.remove_non_owner_member(command.group_id, command.user_id):
-                self._record_removal(command)
+                self._record_removal(command, group)
                 return
             if not self.group_member_repository.is_member(command.group_id, command.user_id):
                 raise UserNotMemberOfGroupException(command.user_id, command.group_id)
@@ -73,9 +77,9 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
             raise CannotRemoveLastOwnerException(command.user_id, command.group_id)
 
         self.group_member_repository.remove_member(command.group_id, command.user_id)
-        self._record_removal(command)
+        self._record_removal(command, group)
 
-    def _record_removal(self, command: RemoveUserFromGroupCommand) -> None:
+    def _record_removal(self, command: RemoveUserFromGroupCommand, group: Group) -> None:
         event = UserRemovedFromGroupEvent(
             group_id=command.group_id,
             user_id=command.user_id,
@@ -90,6 +94,17 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
             event_data={"group_id": str(command.group_id), "user_id": str(command.user_id)},
         )
         self._revoke_links_the_leaver_can_no_longer_read(command.user_id)
+        # Last: its lookups are the likeliest to fail, and the listing flags such tokens anyway.
+        self._notify_owners_of_tokens_issued_by_the_leaver(command.user_id, group)
+
+    def _notify_owners_of_tokens_issued_by_the_leaver(self, user_id: UUID, group: Group) -> None:
+        # The removal is committed by now: a failed notice must neither turn it into an error nor skip what follows.
+        try:
+            user = self.user_repository.get_by_id(user_id)
+            if user is not None:
+                self._service_account_departure_notice_service.notify_departure(user.id, user.name, [group])
+        except Exception:
+            logger.exception("Could not notify owners after a group departure", extra={"user_id": str(user_id)})
 
     def _revoke_links_the_leaver_can_no_longer_read(self, user_id: UUID) -> None:
         # Opening such a link is already refused; revoking only updates the
