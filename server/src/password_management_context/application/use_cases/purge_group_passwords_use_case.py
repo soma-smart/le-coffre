@@ -38,9 +38,8 @@ class PurgeGroupPasswordsUseCase(TracedUseCase):
         for password_id in password_ids:
             self.one_time_link_repository.delete_for_password(password_id)
         self.password_repository.delete_by_owner_group(command.group_id)
-        self.password_permissions_repository.revoke_all_access_for_owner_group(command.group_id)
-        self.password_permissions_repository.revoke_all_access_held_by_group(command.group_id)
 
+        # Recorded while the ownership rows still name the passwords: a failure here is retried in full.
         event_storage_service = PasswordEventStorageService(self.password_event_repository)
         for password_id in password_ids:
             event_storage_service.store_event(
@@ -50,4 +49,7 @@ class PurgeGroupPasswordsUseCase(TracedUseCase):
                     owner_group_id=command.group_id,
                 )
             )
+
+        self.password_permissions_repository.revoke_all_access_for_owner_group(command.group_id)
+        self.password_permissions_repository.revoke_all_access_held_by_group(command.group_id)
         return len(password_ids)
