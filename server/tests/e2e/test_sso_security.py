@@ -1,6 +1,8 @@
 import logging
 from urllib.parse import parse_qs, urlparse
 
+from tests.e2e.conftest import authenticate_sso_user, create_sso_user_in_provider, sso_callback
+
 
 def _extract_sso_url(response) -> str:
     data = response.json()
@@ -143,3 +145,23 @@ def test_given_an_invalid_state_when_calling_callback_should_revoke_the_sso_stat
     assert response.status_code == 400
     assert "sso_state=" in " ".join(response.headers.get_list("set-cookie"))
     assert e2e_client.cookies.get("sso_state") is None
+
+
+def test_a_first_sso_login_with_an_email_the_provider_did_not_verify_creates_no_account(
+    client_factory, authenticated_admin_client, configured_sso
+):
+    unverified = create_sso_user_in_provider(configured_sso, "eve@example.com", "Eve Doe", email_verified=False)
+
+    refused = sso_callback(client_factory(), unverified)
+
+    assert refused.status_code == 403, refused.text
+    assert "has not verified the email" in refused.json()["detail"]
+    assert authenticated_admin_client.get("/api/users/search", params={"q": "Eve Doe"}).json() == []
+
+
+def test_a_first_sso_login_with_a_verified_email_creates_the_account(client_factory, configured_sso):
+    verified = create_sso_user_in_provider(configured_sso, "ann@example.com", "Ann Doe", email_verified=True)
+
+    signed_in = authenticate_sso_user(client_factory(), configured_sso, verified)
+
+    assert signed_in["email"] == "ann@example.com"

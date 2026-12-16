@@ -31,7 +31,7 @@ from identity_access_management_context.application.services.authentication.sso_
 )
 from identity_access_management_context.domain.entities import SSOCredentialRecord, User
 from identity_access_management_context.domain.events import SsoLoginEvent
-from identity_access_management_context.domain.exceptions import EmailAlreadyUsedException
+from identity_access_management_context.domain.exceptions import EmailAlreadyUsedException, SsoEmailNotVerifiedException
 from identity_access_management_context.domain.value_objects import EmailAddress, SSOCredential
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
@@ -94,20 +94,30 @@ class SsoLoginUseCase(TracedUseCase):
         # Steps 2-4: All remaining DB reads/writes are synchronous.
         # Called directly (no asyncio.to_thread) because the underlying synchronous
         # repository/session dependencies are not safe to use across threads.
-        def _resolve_user():
-            credential = SSOCredential(
-                provider=sso_user_from_provider.sso_provider, subject=sso_user_from_provider.sso_user_id
-            )
-            try:
-                user = self._sso_authenticator.authenticate(credential)
-            except UnknownCredentialError:
-                user = None
-            except OrphanedCredentialError as error:
-                raise RuntimeError("User should exist at this point, but was not found in UserRepository") from error
-            if user is not None and not isinstance(user, User):
-                # Only users open a session.
-                raise RuntimeError("This SSO subject is linked to a principal that is not a user")
+        credential = SSOCredential(
+            provider=sso_user_from_provider.sso_provider, subject=sso_user_from_provider.sso_user_id
+        )
+        try:
+            linked_user = self._sso_authenticator.authenticate(credential)
+        except UnknownCredentialError:
+            linked_user = None
+        except OrphanedCredentialError as error:
+            raise RuntimeError("User should exist at this point, but was not found in UserRepository") from error
+        if linked_user is not None and not isinstance(linked_user, User):
+            # Only users open a session.
+            raise RuntimeError("This SSO subject is linked to a principal that is not a user")
 
+        if linked_user is None:
+            # A first login creates the account from the email: the provider must vouch for it.
+            # A provider that never sends the claim (Entra ID) is taken at its word.
+            email_verified = sso_user_from_provider.email_verified
+            if email_verified is None:
+                email_verified = not await self._sso_gateway.publishes_email_verified(sso_config)
+            if not email_verified:
+                raise SsoEmailNotVerifiedException(EmailAddress(sso_user_from_provider.email).value)
+
+        def _resolve_user():
+            user = linked_user
             if user is not None:
                 is_new_user = False
                 self._sso_credential_record_repository.update_last_login(
