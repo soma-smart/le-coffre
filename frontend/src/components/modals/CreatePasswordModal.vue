@@ -33,7 +33,7 @@ const { passwords } = storeToRefs(passwordsStore)
 
 // Resolve use cases at setup time — inject() has no active instance
 // inside async event handlers after an await.
-const { passwords: passwordUseCases } = useContainer()
+const { passwords: passwordUseCases, oneTimeLinks } = useContainer()
 
 // Form sync: every field except `password` is mirrored from `editPassword`
 // when it's provided; `password` always starts blank (we never prefill the
@@ -58,6 +58,34 @@ const folderSuggestions = ref<string[]>([])
 const selectedGroupId = ref<string>('')
 const loading = ref(false)
 const passwordFieldFocused = ref(false)
+// Live one-time links of the password being edited: a new secret revokes them
+// unless the editor chooses to keep them.
+const activeLinkCount = ref(0)
+const keepOneTimeLinks = ref(false)
+const warnAboutActiveLinks = computed(
+  () => isEditMode.value && !!form.password && activeLinkCount.value > 0,
+)
+
+// Reset and loaded on open, never on later refreshes: a reload after the
+// editor ticked the box would silently untick it.
+let linkCountRequest = 0
+watch(
+  [visible, () => props.editPassword?.id],
+  async ([isVisible, passwordId]) => {
+    const request = ++linkCountRequest
+    activeLinkCount.value = 0
+    keepOneTimeLinks.value = false
+    if (!isVisible || !passwordId) return
+    try {
+      const page = await oneTimeLinks.list.execute(passwordId, false)
+      // Dropped once the modal closed or reopened meanwhile, even on the same password.
+      if (request === linkCountRequest) activeLinkCount.value = page.active
+    } catch {
+      // Only owners may list links, and only owners may save: nothing to warn about.
+    }
+  },
+  { immediate: true },
+)
 
 const selectedGroup = computed(() =>
   groupsForPasswordCreation.value.find((g) => g.id === selectedGroupId.value),
@@ -209,6 +237,7 @@ const handleSubmit = async () => {
         folder: form.folder,
         login: form.login || null,
         url: normalizedUrl,
+        keepOneTimeLinks: warnAboutActiveLinks.value && keepOneTimeLinks.value,
       })
 
       toast.add({
@@ -404,6 +433,33 @@ const handlePasswordBlur = () => {
           class="font-mono"
           fluid
         />
+      </div>
+
+      <div
+        v-if="warnAboutActiveLinks"
+        class="flex flex-col gap-2"
+        data-testid="one-time-links-warning"
+      >
+        <Message severity="warn" :closable="false">
+          {{
+            t(
+              'components.createPasswordModal.activeLinksWarning',
+              { count: activeLinkCount },
+              activeLinkCount,
+            )
+          }}
+        </Message>
+        <div class="flex items-center gap-2">
+          <Checkbox
+            v-model="keepOneTimeLinks"
+            inputId="keep-one-time-links"
+            binary
+            :disabled="loading"
+          />
+          <label for="keep-one-time-links">{{
+            t('components.createPasswordModal.keepOneTimeLinks')
+          }}</label>
+        </div>
       </div>
 
       <!-- Password Generator -->

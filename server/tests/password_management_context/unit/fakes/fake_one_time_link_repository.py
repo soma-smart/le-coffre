@@ -1,8 +1,10 @@
+from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
 from password_management_context.application.gateways import OneTimeLinkRepository
 from password_management_context.domain.entities import OneTimeLink
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 
 
 class FakeOneTimeLinkRepository(OneTimeLinkRepository):
@@ -77,7 +79,7 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
         return len(self._matching(now, include_inactive))
 
     def list_for_creator(
-        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int
+        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int | None
     ) -> list[OneTimeLink]:
         mine = [
             link
@@ -95,6 +97,16 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
             ]
         )
 
+    def revoke_active_for_password(
+        self, password_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None
+    ) -> int:
+        revoked = 0
+        for link in self.storage.values():
+            if link.password_id == password_id and self._redeemable(link, now):
+                link.mark_revoked(now, reason)
+                revoked += 1
+        return revoked
+
     def revoke_all_for_creator(self, created_by_principal_id: UUID, now: datetime) -> int:
         revoked = 0
         for link in self.storage.values():
@@ -105,6 +117,24 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
                 continue
             link.mark_revoked(now)
             revoked += 1
+        return revoked
+
+    def revoke_active_for_creator_on_passwords(
+        self,
+        created_by_principal_id: UUID,
+        password_ids: Collection[UUID],
+        now: datetime,
+        reason: OneTimeLinkRevocationReason | None = None,
+    ) -> int:
+        revoked = 0
+        for link in self.storage.values():
+            if (
+                link.created_by_principal_id == created_by_principal_id
+                and link.password_id in password_ids
+                and self._redeemable(link, now)
+            ):
+                link.mark_revoked(now, reason)
+                revoked += 1
         return revoked
 
     def consume(self, link_id: UUID, now: datetime) -> bool:

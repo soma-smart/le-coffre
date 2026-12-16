@@ -510,6 +510,8 @@ export const getPasswordPasswordsPasswordIdGet = <ThrowOnError extends boolean =
  * - **folder**: Optional folder to organize the password
  * - **login**: Optional login/username associated with the password entry
  * - **url**: Optional URL associated with the password entry
+ * - **keep_one_time_links**: When the password changes, leave its active one-time links
+ * usable (they will reveal the new value) instead of revoking them
  * - **Authentication**: Requires authentication via access_token cookie
  */
 export const updatePasswordPasswordsPasswordIdPut = <ThrowOnError extends boolean = false>(options: Options<UpdatePasswordPasswordsPasswordIdPutData, ThrowOnError>): RequestResult<UpdatePasswordPasswordsPasswordIdPutResponses, UpdatePasswordPasswordsPasswordIdPutErrors, ThrowOnError> => (options.client ?? client).put<UpdatePasswordPasswordsPasswordIdPutResponses, UpdatePasswordPasswordsPasswordIdPutErrors, ThrowOnError>({

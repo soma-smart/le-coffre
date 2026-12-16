@@ -26,6 +26,8 @@ export interface UpdatePasswordInput {
   folder?: string | null
   login?: string | null
   url?: string | null
+  /** When the secret changes, leave its live one-time links usable instead of revoking them. */
+  keepOneTimeLinks?: boolean
 }
 
 export interface ListPasswordEventsFilters {
