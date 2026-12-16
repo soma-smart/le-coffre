@@ -4,6 +4,11 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
+from fastapi.testclient import TestClient
+
+from main import app
+
 BASE = "/api/iam/service-accounts"
 
 
@@ -47,3 +52,12 @@ def test_a_token_left_unused_stops_working_until_rotated(
     assert _reads(bearer, rotated.json()["token"]) == 404
     (listed,) = client.get(BASE, params={"group_id": str(admin_personal_group_id)}).json()["items"]
     assert listed["idle_expired"] is False
+
+
+def test_an_invalid_inactivity_limit_stops_the_startup(database, monkeypatch):
+    """Rather than fail every authenticated request once running."""
+    monkeypatch.setenv("SERVICE_ACCOUNT_TOKEN_INACTIVITY_DAYS", "-1")
+
+    with pytest.raises(ValueError, match="SERVICE_ACCOUNT_TOKEN_INACTIVITY_DAYS"):
+        with TestClient(app):
+            pass
