@@ -3,6 +3,7 @@ from .auth_session_repository import AuthSessionRepository
 from .extension_pairing_repository import ExtensionPairingRepository
 from .group_event_repository import GroupEventRepository
 from .group_member_repository import GroupMemberRepository
+from .group_passwords_purge_gateway import GroupPasswordsPurgeGateway
 from .group_repository import GroupRepository
 from .group_usage_gateway import GroupUsageGateway
 from .login_lockout_gateway import LoginAttemptDecision, LoginLockoutGateway
@@ -58,6 +59,7 @@ __all__ = [
     "GroupRepository",
     "GroupMemberRepository",
     "GroupUsageGateway",
+    "GroupPasswordsPurgeGateway",
     "OneTimeLinkRevocationGateway",
     "LoginLockoutGateway",
     "LoginAttemptDecision",

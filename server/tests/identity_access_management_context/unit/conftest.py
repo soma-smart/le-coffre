@@ -22,6 +22,7 @@ from .fakes import (
     FakeExtensionPairingRepository,
     FakeGroupEventRepository,
     FakeGroupMemberRepository,
+    FakeGroupPasswordsPurgeGateway,
     FakeGroupRepository,
     FakeGroupUsageGateway,
     FakeLoginLockoutGateway,
@@ -134,6 +135,11 @@ def group_member_repository():
 @pytest.fixture
 def one_time_link_revocation_gateway():
     return FakeOneTimeLinkRevocationGateway()
+
+
+@pytest.fixture
+def group_passwords_purge_gateway():
+    return FakeGroupPasswordsPurgeGateway()
 
 
 @pytest.fixture

@@ -18,6 +18,7 @@ from identity_access_management_context.adapters.secondary.group_access_gateway_
     GroupAccessGatewayAdapter,
 )
 from identity_access_management_context.adapters.secondary.private_api import (
+    PrivateApiGroupPasswordsPurgeGateway,
     PrivateApiGroupUsageGateway,
     PrivateApiOneTimeLinkRevocationGateway,
 )
@@ -43,6 +44,7 @@ from identity_access_management_context.application.gateways import (
     ExtensionPairingRepository,
     GroupEventRepository,
     GroupMemberRepository,
+    GroupPasswordsPurgeGateway,
     GroupRepository,
     GroupUsageGateway,
     LoginLockoutGateway,
@@ -117,16 +119,20 @@ from identity_access_management_context.application.use_cases import (
     UpdateUserUseCase,
 )
 from password_management_context.adapters.primary.private_api import (
+    GroupPasswordsPurgeApi,
     GroupUsageApi,
     OneTimeLinkRevocationApi,
 )
 from password_management_context.adapters.secondary import (
     SqlOneTimeLinkRepository,
+    SqlPasswordEventRepository,
     SqlPasswordPermissionsRepository,
+    SqlPasswordRepository,
 )
 from password_management_context.application.services import PasswordReadAccessService
 from password_management_context.application.use_cases import (
     IsGroupUsedUseCase,
+    PurgeGroupPasswordsUseCase,
     RevokeUnreadableOneTimeLinksForCreatorUseCase,
 )
 from security.client_ip import resolve_client_ip
@@ -236,6 +242,18 @@ def get_one_time_link_revocation_gateway(
     )
     revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, time_gateway, revoke_unreadable_use_case)
     return PrivateApiOneTimeLinkRevocationGateway(revocation_api)
+
+
+def get_group_passwords_purge_gateway(
+    session: Session = Depends(get_session),
+) -> GroupPasswordsPurgeGateway:
+    purge_use_case = PurgeGroupPasswordsUseCase(
+        SqlPasswordRepository(session),
+        SqlPasswordPermissionsRepository(session),
+        SqlOneTimeLinkRepository(session),
+        SqlPasswordEventRepository(session),
+    )
+    return PrivateApiGroupPasswordsPurgeGateway(GroupPasswordsPurgeApi(purge_use_case))
 
 
 def get_user_repository(session: Session = Depends(get_session)) -> UserRepository:
@@ -359,6 +377,7 @@ def get_delete_user_usecase(
     service_account_departure_notice_service: ServiceAccountDepartureNoticeService = Depends(
         get_service_account_departure_notice_service
     ),
+    group_passwords_purge_gateway: GroupPasswordsPurgeGateway = Depends(get_group_passwords_purge_gateway),
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -374,6 +393,7 @@ def get_delete_user_usecase(
         service_account_revocation_service,
         group_usage_gateway,
         service_account_departure_notice_service,
+        group_passwords_purge_gateway,
     )
 
 
