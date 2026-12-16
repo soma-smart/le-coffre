@@ -730,7 +730,50 @@ def test_given_a_user_when_deleting_them_then_the_passwords_of_their_personal_sp
 
     use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=admin))
 
-    assert group_passwords_purge_gateway.purged == [(personal_group_id, admin.user_id)]
+    assert set(group_passwords_purge_gateway.purged) == {(personal_group_id, admin.user_id)}
+
+
+def test_given_a_user_when_deleting_them_then_a_last_purge_runs_once_their_personal_group_is_gone(
+    use_case, user_with_personal_space, group_passwords_purge_gateway, group_repository, monkeypatch
+):
+    """A password added to it in the meantime would otherwise outlive the account."""
+    user_id, personal_group_id = user_with_personal_space
+    group_present_at_each_purge = []
+    purge = group_passwords_purge_gateway.purge_group_passwords
+
+    def recording_purge(group_id, deleted_by_principal_id):
+        group_present_at_each_purge.append(group_repository.get_by_id(personal_group_id) is not None)
+        return purge(group_id, deleted_by_principal_id)
+
+    monkeypatch.setattr(group_passwords_purge_gateway, "purge_group_passwords", recording_purge)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(user_id=uuid4(), roles=["admin"]))
+    )
+
+    assert group_present_at_each_purge == [True, False]
+
+
+def test_given_the_last_purge_fails_when_deleting_a_user_then_the_deletion_still_completes(
+    use_case, user_with_personal_space, group_passwords_purge_gateway, user_repository, monkeypatch, caplog
+):
+    user_id, _ = user_with_personal_space
+    calls = []
+
+    def failing_second_purge(group_id, deleted_by_principal_id):
+        calls.append(group_id)
+        if len(calls) == 2:
+            raise RuntimeError("storage hiccup")
+        return 0
+
+    monkeypatch.setattr(group_passwords_purge_gateway, "purge_group_passwords", failing_second_purge)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(user_id=uuid4(), roles=["admin"]))
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert "Could not purge" in caplog.text
 
 
 def test_given_the_purge_fails_when_deleting_a_user_then_the_account_stays_for_a_retry(

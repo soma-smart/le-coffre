@@ -182,6 +182,16 @@ class DeleteUserUseCase(TracedUseCase):
         # Its passwords were purged above.
         if personal_group:
             self.group_repository.delete_group(personal_group.id)
+            # Again, now that nothing can add to it: a password created since the first pass
+            # would outlive the account. The deletion is done, so a failure is only logged.
+            try:
+                self._group_passwords_purge_gateway.purge_group_passwords(
+                    personal_group.id, command.requesting_user.user_id
+                )
+            except Exception:
+                logger.exception(
+                    "Could not purge the personal space of a deleted user again", extra={"user_id": str(user_id)}
+                )
 
         # Last: a failed notice must not leave the deletion half done.
         try:
