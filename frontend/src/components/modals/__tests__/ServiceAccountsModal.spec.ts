@@ -36,6 +36,7 @@ function makeAccount(overrides: Partial<ServiceAccount> = {}): ServiceAccount {
     lastRotatedAt: null,
     expiresIfUnusedAt: null,
     idleExpired: false,
+    issuedByFormerMember: false,
     ...overrides,
   }
 }
@@ -152,6 +153,29 @@ describe('ServiceAccountsModal', () => {
     const wrapper = await openModal(repo)
 
     expect(wrapper.find('[data-testid="creator-label"]').text()).toBe('· by a deleted user')
+  })
+
+  it('warns when the current token was issued by someone who left the group', async () => {
+    const repo = new InMemoryServiceAccountRepository().seed(
+      makeAccount({ issuedByFormerMember: true }),
+    )
+    const wrapper = await openModal(repo)
+
+    expect(wrapper.find('[data-testid="issued-by-former-member"]').text()).toBe(
+      'Token issued by someone who left the group',
+    )
+  })
+
+  it('does not warn about the token of an account that is already revoked', async () => {
+    const repo = new InMemoryServiceAccountRepository().seed(
+      makeAccount({ issuedByFormerMember: true, revokedAt: new Date().toISOString() }),
+    )
+    const wrapper = await openModal(repo)
+    await wrapper.find('[data-testid="history-toggle"] input').setValue(true)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="account-name"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="issued-by-former-member"]').exists()).toBe(false)
   })
 
   it('says an account was never used', async () => {

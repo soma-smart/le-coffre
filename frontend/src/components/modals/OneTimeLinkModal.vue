@@ -10,6 +10,7 @@ import {
   canIssueAnotherLink,
   hiddenLinkCount,
   isActive,
+  statusLabelOf,
   statusOf,
   type OneTimeLink,
 } from '@/domain/oneTimeLink/OneTimeLink'
@@ -300,7 +301,7 @@ function severityFor(link: OneTimeLink) {
       >
         <div class="text-sm">
           <Tag
-            :value="t(`common.oneTimeLinkStatus.${statusOf(link)}`)"
+            :value="t(`common.oneTimeLinkStatus.${statusLabelOf(link)}`)"
             :severity="severityFor(link)"
           />
           <!-- Relative, with the exact timestamp on hover: an absolute date is

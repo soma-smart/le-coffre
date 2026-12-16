@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from password_management_context.adapters.secondary.sql.model.one_time_link impo
 )
 from password_management_context.application.gateways import OneTimeLinkRepository
 from password_management_context.domain.entities import OneTimeLink
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.adapters.secondary.sql import SQLBaseRepository
 from shared_kernel.utils import as_utc, to_naive_utc
 
@@ -28,6 +30,7 @@ def _to_entity(row: OneTimeLinkTable) -> OneTimeLink:
         expires_at=as_utc(row.expires_at),  # type: ignore[arg-type]
         read_at=as_utc(row.read_at),
         revoked_at=as_utc(row.revoked_at),
+        revocation_reason=OneTimeLinkRevocationReason(row.revocation_reason) if row.revocation_reason else None,
     )
 
 
@@ -47,6 +50,7 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
             expires_at=to_naive_utc(link.expires_at),
             read_at=to_naive_utc(link.read_at),
             revoked_at=to_naive_utc(link.revoked_at),
+            revocation_reason=link.revocation_reason,
         )
         self._session.add(row)
         self.commit()
@@ -145,12 +149,14 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
         return self._session.exec(statement).one()  # type: ignore[call-overload]
 
     def list_for_creator(
-        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int
+        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int | None
     ) -> list[OneTimeLink]:
         query = select(OneTimeLinkTable).where(OneTimeLinkTable.created_by_principal_id == created_by_principal_id)
         if not include_inactive:
             query = query.where(*self._redeemable_only(now))
-        query = query.order_by(OneTimeLinkTable.created_at.desc()).limit(limit)  # type: ignore[attr-defined]
+        query = query.order_by(OneTimeLinkTable.created_at.desc())  # type: ignore[attr-defined]
+        if limit is not None:
+            query = query.limit(limit)
         return [_to_entity(row) for row in self._session.exec(query).all()]
 
     def count_for_creator(self, created_by_principal_id: UUID, now: datetime, include_inactive: bool) -> int:
@@ -163,6 +169,21 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
             statement = statement.where(*self._redeemable_only(now))
         return self._session.exec(statement).one()  # type: ignore[call-overload]
 
+    def revoke_active_for_password(
+        self, password_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None
+    ) -> int:
+        statement = (
+            update(OneTimeLinkTable)
+            .where(
+                OneTimeLinkTable.password_id == password_id,  # type: ignore[arg-type]
+                *self._redeemable_only(now),
+            )
+            .values(revoked_at=to_naive_utc(now), revocation_reason=reason)
+        )
+        result = self._session.exec(statement)  # type: ignore[call-overload]
+        self.commit()
+        return result.rowcount
+
     def revoke_all_for_creator(self, created_by_principal_id: UUID, now: datetime) -> int:
         # Same guard as the single revoke: an already-read link keeps its read
         # timestamp, which is the audit trail of an actual disclosure.
@@ -174,6 +195,28 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
                 OneTimeLinkTable.revoked_at.is_(None),  # type: ignore[union-attr]
             )
             .values(revoked_at=to_naive_utc(now))
+        )
+        result = self._session.exec(statement)  # type: ignore[call-overload]
+        self.commit()
+        return result.rowcount
+
+    def revoke_active_for_creator_on_passwords(
+        self,
+        created_by_principal_id: UUID,
+        password_ids: Collection[UUID],
+        now: datetime,
+        reason: OneTimeLinkRevocationReason | None = None,
+    ) -> int:
+        if not password_ids:
+            return 0
+        statement = (
+            update(OneTimeLinkTable)
+            .where(
+                OneTimeLinkTable.created_by_principal_id == created_by_principal_id,  # type: ignore[arg-type]
+                OneTimeLinkTable.password_id.in_(list(password_ids)),  # type: ignore[attr-defined]
+                *self._redeemable_only(now),
+            )
+            .values(revoked_at=to_naive_utc(now), revocation_reason=reason)
         )
         result = self._session.exec(statement)  # type: ignore[call-overload]
         self.commit()

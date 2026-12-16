@@ -12,7 +12,11 @@ export interface OneTimeLink {
   expiresAt: string
   readAt: string | null
   revokedAt: string | null
+  /** Set only when the system revoked the link on its own. */
+  revocationReason?: OneTimeLinkRevocationReason | null
 }
+
+export type OneTimeLinkRevocationReason = 'secret_changed' | 'creator_lost_access'
 
 export interface CreatedOneTimeLink {
   id: string
@@ -62,7 +66,8 @@ export interface RevealedSecret {
 /**
  * A link seen from a management table rather than from its own password, so it
  * carries the context the bare link lacks. `passwordName` is null once the
- * password has been deleted; `createdByDisplayName` is only filled for admins,
+ * password has been deleted, and on your own links once you can no longer read
+ * it (`groupName` too); `createdByDisplayName` is only filled for admins,
  * since a personal table has a single issuer: its reader.
  */
 export interface AuditedOneTimeLink extends OneTimeLink {
@@ -93,6 +98,21 @@ export function statusOf(link: OneTimeLink, now: Date = new Date()): OneTimeLink
   if (link.readAt) return 'read'
   if (new Date(link.expiresAt) <= now) return 'expired'
   return 'active'
+}
+
+export type OneTimeLinkStatusLabel =
+  OneTimeLinkStatus | 'revokedSecretChanged' | 'revokedCreatorLostAccess'
+
+const REVOKED_LABELS: Record<OneTimeLinkRevocationReason, OneTimeLinkStatusLabel> = {
+  secret_changed: 'revokedSecretChanged',
+  creator_lost_access: 'revokedCreatorLostAccess',
+}
+
+/** The status to show, naming the cause when the system revoked the link itself. */
+export function statusLabelOf(link: OneTimeLink, now: Date = new Date()): OneTimeLinkStatusLabel {
+  const status = statusOf(link, now)
+  if (status === 'revoked' && link.revocationReason) return REVOKED_LABELS[link.revocationReason]
+  return status
 }
 
 /** Only an active link can still be revoked or redeemed. */

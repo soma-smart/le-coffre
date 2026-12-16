@@ -87,6 +87,7 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
       lastRotatedAt: null,
       expiresIfUnusedAt: null,
       idleExpired: false,
+      issuedByFormerMember: false,
     })
     return { id, groupId, name, token }
   }
@@ -109,6 +110,7 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
       ...account,
       lastRotatedAt: new Date().toISOString(),
       idleExpired: false,
+      issuedByFormerMember: false,
     })
     return { id: account.id, token: this.tokenGenerator() }
   }
@@ -120,6 +122,7 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
       revokedAt: new Date().toISOString(),
       expiresIfUnusedAt: null,
       idleExpired: false,
+      issuedByFormerMember: false,
     })
   }
 

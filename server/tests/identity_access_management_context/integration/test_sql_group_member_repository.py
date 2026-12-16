@@ -426,3 +426,53 @@ def test_given_nonexistent_member_when_removing_non_owner_should_return_false(
     removed = sql_group_member_repository.remove_non_owner_member(uuid4(), uuid4())
 
     assert removed is False
+
+
+def test_given_group_and_principal_pairs_when_filtering_memberships_then_only_current_ones_come_back(
+    sql_group_member_repository,
+):
+    group_a, group_b = uuid4(), uuid4()
+    owner, member, outsider = uuid4(), uuid4(), uuid4()
+    sql_group_member_repository.add_member(group_a, owner, is_owner=True)
+    sql_group_member_repository.add_member(group_a, member, is_owner=False)
+    sql_group_member_repository.add_member(group_b, outsider, is_owner=False)
+
+    current = sql_group_member_repository.memberships_among(
+        [(group_a, owner), (group_a, member), (group_a, outsider), (group_b, owner)]
+    )
+
+    assert current == {(group_a, owner), (group_a, member)}
+
+
+def test_given_pairs_when_filtering_memberships_then_only_those_rows_are_read(sql_group_member_repository, session):
+    group_a, group_b = uuid4(), uuid4()
+    alice, bob = uuid4(), uuid4()
+    for group_id in (group_a, group_b):
+        for principal_id in (alice, bob):
+            sql_group_member_repository.add_member(group_id, principal_id, is_owner=False)
+    rows_read = []
+    execute = session.exec
+
+    def _counting(statement, *args, **kwargs):
+        rows = execute(statement, *args, **kwargs).all()
+        rows_read.extend(rows)
+        return _Rows(rows)
+
+    session.exec = _counting
+
+    current = sql_group_member_repository.memberships_among([(group_a, alice), (group_b, bob)])
+
+    assert current == {(group_a, alice), (group_b, bob)}
+    assert len(rows_read) == 2
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+def test_given_no_pairs_when_filtering_memberships_then_nothing_comes_back(sql_group_member_repository):
+    assert sql_group_member_repository.memberships_among([]) == set()

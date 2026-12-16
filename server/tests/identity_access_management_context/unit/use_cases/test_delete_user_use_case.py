@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,9 +14,14 @@ from identity_access_management_context.domain.entities import (
 )
 from identity_access_management_context.domain.events import (
     ExtensionTokenRevokedEvent,
+    ServiceAccountCreatedEvent,
+    ServiceAccountIssuerLeftGroupEvent,
     UserDeletedEvent,
 )
-from identity_access_management_context.domain.exceptions import UserNotFoundError
+from identity_access_management_context.domain.exceptions import (
+    CannotDeleteSoleOwnerOfUsedGroupsException,
+    UserNotFoundError,
+)
 from identity_access_management_context.domain.value_objects import TokenCredential
 from shared_kernel.adapters.primary.exceptions import NotAdminError
 from shared_kernel.domain.entities import AuthenticatedUser
@@ -42,6 +48,8 @@ def use_case(
     time_provider,
     auth_session_repository,
     service_account_revocation_service,
+    group_usage_gateway,
+    service_account_departure_notice_service,
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -55,6 +63,8 @@ def use_case(
         time_provider,
         auth_session_repository,
         service_account_revocation_service,
+        group_usage_gateway,
+        service_account_departure_notice_service,
     )
 
 
@@ -546,3 +556,156 @@ def test_given_a_failure_while_revoking_when_deleting_the_user_then_nothing_is_d
     assert token_credential_record_repository.list_by_principal_id(account.id) == []
     assert group_repository.get_by_id(personal_group_id) is not None
     assert user_repository.get_by_id(user_id) is not None
+
+
+def _issued_by(service_account_event_repository, account, issuer_id):
+    service_account_event_repository.extend(
+        [
+            ServiceAccountCreatedEvent(
+                event_id=uuid4(),
+                occurred_on=datetime(2026, 1, 1, tzinfo=UTC),
+                actor_principal_id=issuer_id,
+                service_account_id=account.id,
+                service_account_name=account.name,
+                group_id=account.group_id,
+                group_name="CI-Prod",
+            )
+        ]
+    )
+
+
+def test_given_a_surviving_group_where_the_user_issued_a_token_when_deleting_them_then_its_owners_are_told(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    service_account_repository,
+    service_account_event_repository,
+    token_credential_record_repository,
+    event_publisher,
+):
+    user_id, _ = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    other_owner_id = uuid4()
+    group_id = uuid4()
+    group_repository.save_group(Group(id=group_id, name="CI-Prod", is_personal=False))
+    group_member_repository.add_member(group_id, user_id, is_owner=True)
+    group_member_repository.add_member(group_id, other_owner_id, is_owner=True)
+    account = _service_account_with_token(service_account_repository, token_credential_record_repository, group_id)
+    _issued_by(service_account_event_repository, account, user_id)
+    departed_name = user_repository.get_by_id(user_id).name
+
+    use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    (notice,) = event_publisher.get_published_events_of_type(ServiceAccountIssuerLeftGroupEvent)
+    assert (notice.group_id, notice.group_name) == (group_id, "CI-Prod")
+    assert (notice.departed_user_id, notice.departed_user_name) == (user_id, departed_name)
+    assert notice.service_account_names == ("deploy",)
+    assert notice.remaining_owner_ids == (other_owner_id,)
+
+
+def test_given_the_notice_fails_when_deleting_a_user_then_the_deletion_still_completes(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    service_account_departure_notice_service,
+    domain_event_publisher,
+):
+    user_id, personal_group_id = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    group_id = uuid4()
+    group_repository.save_group(Group(id=group_id, name="CI-Prod", is_personal=False))
+    group_member_repository.add_member(group_id, user_id, is_owner=True)
+    group_member_repository.add_member(group_id, uuid4(), is_owner=True)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("service account store unavailable")
+
+    service_account_departure_notice_service.notify_departure = fail
+
+    use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_repository.get_by_id(personal_group_id) is None
+    assert len(domain_event_publisher.get_published_events_of_type(UserDeletedEvent)) == 1
+
+
+def test_given_a_solely_owned_group_where_the_user_issued_a_token_when_deleting_them_then_nobody_is_told(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    service_account_repository,
+    service_account_event_repository,
+    token_credential_record_repository,
+    event_publisher,
+):
+    """The group goes with its last owner and its accounts are revoked: there is nobody left to tell."""
+    user_id, _ = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    group_id = uuid4()
+    group_repository.save_group(Group(id=group_id, name="CI-Prod", is_personal=False))
+    group_member_repository.add_member(group_id, user_id, is_owner=True)
+    account = _service_account_with_token(service_account_repository, token_credential_record_repository, group_id)
+    _issued_by(service_account_event_repository, account, user_id)
+
+    use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    assert event_publisher.get_published_events_of_type(ServiceAccountIssuerLeftGroupEvent) == []
+
+
+def _team(group_repository, group_member_repository, user_id, name, *, co_owner=False):
+    group_id = uuid4()
+    group_repository.save_group(Group(id=group_id, name=name, is_personal=False))
+    group_member_repository.add_member(group_id, user_id, is_owner=True)
+    if co_owner:
+        group_member_repository.add_member(group_id, uuid4(), is_owner=True)
+    return group_id
+
+
+def test_given_the_sole_owner_of_groups_still_in_use_when_deleting_them_then_it_is_refused_before_any_change(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    group_usage_gateway,
+    one_time_link_revocation_gateway,
+    domain_event_publisher,
+):
+    user_id, personal_group_id = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    used = [_team(group_repository, group_member_repository, user_id, name) for name in ("Payroll", "Finance")]
+    unused = _team(group_repository, group_member_repository, user_id, "Empty")
+    for group_id in used:
+        group_usage_gateway._set_usage_to_group(group_id)
+
+    with pytest.raises(CannotDeleteSoleOwnerOfUsedGroupsException) as refused:
+        use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    assert refused.value.group_names == ("Finance", "Payroll")
+    assert str(refused.value) == (
+        "Cannot delete this user: they are the only owner of 'Finance', 'Payroll'. "
+        "Make another member an owner of these groups first."
+    )
+    assert user_repository.get_by_id(user_id) is not None
+    assert all(group_member_repository.is_owner(group_id, user_id) for group_id in [*used, unused])
+    assert group_repository.get_by_id(personal_group_id) is not None
+    assert one_time_link_revocation_gateway.revoked_for == []
+    assert domain_event_publisher.published_events == []
+
+
+def test_given_used_groups_that_keep_another_owner_when_deleting_the_user_then_it_goes_through(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    group_usage_gateway,
+):
+    """Only a group left without any owner is at stake; an unused one goes with its owner, as before."""
+    user_id, _ = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    co_owned = _team(group_repository, group_member_repository, user_id, "Payroll", co_owner=True)
+    unused = _team(group_repository, group_member_repository, user_id, "Empty")
+    group_usage_gateway._set_usage_to_group(co_owned)
+
+    use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_repository.get_by_id(co_owned) is not None
+    assert group_repository.get_by_id(unused) is None

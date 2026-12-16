@@ -9,6 +9,8 @@ from identity_access_management_context.adapters.primary.fastapi.app_dependencie
 from identity_access_management_context.application.commands import DeleteUserCommand
 from identity_access_management_context.application.use_cases import DeleteUserUseCase
 from identity_access_management_context.domain.exceptions import (
+    CannotDeleteSoleOwnerOfUsedGroupsException,
+    IdentityAccessManagementDomainError,
     UserNotFoundError,
 )
 from shared_kernel.adapters.primary.dependencies import get_current_user
@@ -35,7 +37,9 @@ def delete_user(
 
     - **Authentication**: Requires authentication via access_token cookie
 
-    Returns status code 204 (No Content) on successful deletion.
+    Returns status code 204 (No Content) on successful deletion, or 409 when the user
+    is the only owner of groups still in use: make someone else an owner of these
+    groups first. Groups that are not in use are deleted along with their last owner.
     """
     try:
         command = DeleteUserCommand(
@@ -47,6 +51,10 @@ def delete_user(
         raise HTTPException(status_code=404, detail=str(e)) from e
     except NotAdminError as e:
         raise HTTPException(status_code=403, detail=str(e)) from e
+    except CannotDeleteSoleOwnerOfUsedGroupsException as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except IdentityAccessManagementDomainError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("Unexpected error in delete user")
         raise HTTPException(status_code=500, detail="Internal server error") from e

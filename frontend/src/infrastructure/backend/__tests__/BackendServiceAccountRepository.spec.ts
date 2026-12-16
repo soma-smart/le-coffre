@@ -23,6 +23,7 @@ function summary(overrides: Record<string, unknown> = {}) {
     last_used_at: null,
     expires_if_unused_at: null,
     idle_expired: false,
+    issued_by_former_member: false,
     ...overrides,
   }
 }
@@ -82,6 +83,21 @@ describe('BackendServiceAccountRepository', () => {
       ['2026-07-01T12:00:00Z', false],
       ['2026-01-01T12:00:00Z', true],
     ])
+  })
+
+  it('tells which accounts hold a token issued by someone who left the group', async () => {
+    list.mockResolvedValue({
+      data: {
+        items: [summary({ issued_by_former_member: true }), summary({ id: 'account-2' })],
+        active: 2,
+        max_active: 10,
+      },
+      response: { status: 200 },
+    })
+
+    const page = await repository.listForGroup('group-1')
+
+    expect(page.accounts.map((a) => a.issuedByFormerMember)).toEqual([true, false])
   })
 
   it('gives the full address of the API this app calls', () => {

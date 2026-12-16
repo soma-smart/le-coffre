@@ -83,3 +83,10 @@ def password_ownership_service(password_repository, password_permissions_reposit
         password_permissions_repository,
         group_access_gateway,
     )
+
+
+@pytest.fixture
+def password_read_access_service(password_permissions_repository, group_access_gateway):
+    from password_management_context.application.services import PasswordReadAccessService
+
+    return PasswordReadAccessService(password_permissions_repository, group_access_gateway)

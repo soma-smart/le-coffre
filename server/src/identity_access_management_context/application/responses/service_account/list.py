@@ -44,6 +44,9 @@ class ServiceAccountSummaryResponse(ServiceAccountItemResponse):
     idle_expired: bool
     """Whether the account went unused for too long: rotating gives it a working token again."""
 
+    issued_by_former_member: bool
+    """Whether the current token was issued by someone no longer in the group."""
+
 
 @dataclass(frozen=True)
 class ListServiceAccountsResponse(ServiceAccountResponse, ListResponse[ServiceAccountSummaryResponse]):

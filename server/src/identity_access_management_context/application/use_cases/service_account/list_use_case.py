@@ -8,6 +8,7 @@ from identity_access_management_context.application.gateways import (
     GroupMemberRepository,
     GroupRepository,
     ServiceAccountEventRepository,
+    ServiceAccountLifecycleFacts,
     ServiceAccountRepository,
     TokenCredentialRecordRepository,
     UserRepository,
@@ -107,6 +108,19 @@ class ListServiceAccountsUseCase(
         now = self._time_provider.get_current_time()
         deadlines = self._expiry_deadlines(accounts)
 
+        # One membership query for every listed group, rather than one per group.
+        issuer_pairs = {
+            (account.group_id, fact.token_issued_by_principal_id)
+            for account, fact in zip(accounts, facts, strict=True)
+            if account.is_active and fact.token_issued_by_principal_id is not None
+        }
+        current_memberships = self._group_member_repository.memberships_among(issuer_pairs)
+
+        def issued_by_former_member(account: ServiceAccount, fact: ServiceAccountLifecycleFacts) -> bool:
+            if not account.is_active or fact.token_issued_by_principal_id is None:
+                return False
+            return (account.group_id, fact.token_issued_by_principal_id) not in current_memberships
+
         summaries = tuple(
             ServiceAccountSummaryResponse(
                 id=account.id,
@@ -120,6 +134,7 @@ class ListServiceAccountsUseCase(
                 last_used_at=account.last_used_at,
                 expires_if_unused_at=deadlines.get(account.id),
                 idle_expired=account.id in deadlines and now >= deadlines[account.id],
+                issued_by_former_member=issued_by_former_member(account, fact),
             )
             for account, fact in zip(accounts, facts, strict=True)
         )

@@ -1,8 +1,10 @@
+from collections.abc import Collection
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from password_management_context.domain.entities import OneTimeLink
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 
 
 class OneTimeLinkRepository(Protocol):
@@ -70,13 +72,23 @@ class OneTimeLinkRepository(Protocol):
         ...
 
     def list_for_creator(
-        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int
+        self, created_by_principal_id: UUID, now: datetime, include_inactive: bool, limit: int | None
     ) -> list[OneTimeLink]:
-        """Same listing, restricted to the links one user issued"""
+        """Same listing, restricted to the links one user issued; a ``None`` limit lists them all"""
         ...
 
     def count_for_creator(self, created_by_principal_id: UUID, now: datetime, include_inactive: bool) -> int:
         """How many links the equivalent list_for_creator would have without its limit"""
+        ...
+
+    def revoke_active_for_password(
+        self, password_id: UUID, now: datetime, reason: OneTimeLinkRevocationReason | None = None
+    ) -> int:
+        """Revoke the still-redeemable links of one password, returning the count.
+
+        Read and expired links are left alone: only a link that could still be
+        read is cut, and a read timestamp is never overwritten.
+        """
         ...
 
     def revoke_all_for_creator(self, created_by_principal_id: UUID, now: datetime) -> int:
@@ -84,6 +96,20 @@ class OneTimeLinkRepository(Protocol):
 
         One conditional UPDATE, so links already read keep their read timestamp:
         that timestamp is audit data and must never be overwritten by a revoke.
+        """
+        ...
+
+    def revoke_active_for_creator_on_passwords(
+        self,
+        created_by_principal_id: UUID,
+        password_ids: Collection[UUID],
+        now: datetime,
+        reason: OneTimeLinkRevocationReason | None = None,
+    ) -> int:
+        """Revoke a user's still-redeemable links on the given passwords, returning the count.
+
+        A single write however many links match: it runs inline when someone
+        leaves a group.
         """
         ...
 

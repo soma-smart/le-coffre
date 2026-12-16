@@ -26,6 +26,8 @@ export interface ServiceAccount {
   expiresIfUnusedAt: string | null
   /** Unused for too long, by the server's clock: renewing its token brings it back. */
   idleExpired: boolean
+  /** The current token was issued by someone no longer in the group; renewing it clears this. */
+  issuedByFormerMember: boolean
 }
 
 export interface CreatedServiceAccount {

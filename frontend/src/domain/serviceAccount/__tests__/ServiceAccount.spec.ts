@@ -27,6 +27,7 @@ function account(overrides: Partial<ServiceAccount> = {}): ServiceAccount {
     lastRotatedAt: null,
     expiresIfUnusedAt: null,
     idleExpired: false,
+    issuedByFormerMember: false,
     ...overrides,
   }
 }

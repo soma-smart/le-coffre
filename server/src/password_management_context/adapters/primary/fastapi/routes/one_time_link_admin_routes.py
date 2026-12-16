@@ -28,6 +28,7 @@ from password_management_context.domain.exceptions import (
     OneTimeLinkNotFoundError,
     PasswordManagementDomainError,
 )
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.adapters.primary.dependencies import get_current_user
 from shared_kernel.adapters.primary.exceptions import NotAdminError
 from shared_kernel.domain.entities import ValidatedUser
@@ -41,14 +42,21 @@ mine_router = APIRouter(prefix="/one-time-links", tags=["Password Management"])
 class OneTimeLinkAuditItem(BaseModel):
     id: UUID
     password_id: UUID
-    password_name: str | None = Field(description="None when the password has since been deleted.")
-    group_name: str | None = Field(description="The group that owns the password.")
+    password_name: str | None = Field(
+        description="None when the password was deleted or, in your own links, when you can no longer read it."
+    )
+    group_name: str | None = Field(
+        description="The group that owns the password. None in your own links when you can no longer read it."
+    )
     created_by_principal_id: UUID
     created_by_display_name: str | None
     created_at: datetime
     expires_at: datetime
     read_at: datetime | None
     revoked_at: datetime | None
+    revocation_reason: OneTimeLinkRevocationReason | None = Field(
+        default=None, description="Set when the link was revoked automatically, not by someone."
+    )
 
 
 class ListOneTimeLinkAuditResponseModel(BaseModel):
@@ -74,6 +82,7 @@ def _to_model(result: ListOneTimeLinkAuditResponse) -> ListOneTimeLinkAuditRespo
                 expires_at=link.expires_at,
                 read_at=link.read_at,
                 revoked_at=link.revoked_at,
+                revocation_reason=link.revocation_reason,
             )
             for link in result.links
         ],

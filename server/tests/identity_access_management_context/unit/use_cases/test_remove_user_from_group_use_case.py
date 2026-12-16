@@ -1,4 +1,5 @@
-from uuid import UUID
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -8,8 +9,13 @@ from identity_access_management_context.application.commands import (
 from identity_access_management_context.application.use_cases import (
     RemoveUserFromGroupUseCase,
 )
-from identity_access_management_context.domain.entities import Group, User
-from identity_access_management_context.domain.events import UserRemovedFromGroupEvent
+from identity_access_management_context.domain.entities import Group, ServiceAccount, User
+from identity_access_management_context.domain.events import (
+    ServiceAccountCreatedEvent,
+    ServiceAccountIssuerLeftGroupEvent,
+    ServiceAccountTokenRotatedEvent,
+    UserRemovedFromGroupEvent,
+)
 from identity_access_management_context.domain.exceptions import (
     CannotModifyPersonalGroupException,
     CannotRemoveLastOwnerException,
@@ -20,7 +26,14 @@ from identity_access_management_context.domain.exceptions import (
 )
 from tests.fakes.fake_domain_event_publisher import FakeDomainEventPublisher
 
-from ..fakes import FakeGroupMemberRepository, FakeGroupRepository, FakeUserRepository
+from ..fakes import (
+    FakeGroupMemberRepository,
+    FakeGroupRepository,
+    FakeOneTimeLinkRevocationGateway,
+    FakeUserRepository,
+)
+
+NOW = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -30,6 +43,8 @@ def use_case(
     group_member_repository: FakeGroupMemberRepository,
     event_publisher,
     group_event_repository,
+    one_time_link_revocation_gateway: FakeOneTimeLinkRevocationGateway,
+    service_account_departure_notice_service,
 ):
     return RemoveUserFromGroupUseCase(
         user_repository=user_repository,
@@ -37,6 +52,8 @@ def use_case(
         group_member_repository=group_member_repository,
         event_publisher=event_publisher,
         group_event_repository=group_event_repository,
+        one_time_link_revocation_gateway=one_time_link_revocation_gateway,
+        service_account_departure_notice_service=service_account_departure_notice_service,
     )
 
 
@@ -561,3 +578,259 @@ def test_given_member_promoted_while_owner_removes_them_then_raise_cannot_remove
         use_case.execute(command)
 
     assert group_member_repository.is_owner(group_id, member_id)
+
+
+LEAVER_ID = UUID("423e4567-e89b-12d3-a456-426614174003")
+STAYING_OWNER_ID = UUID("523e4567-e89b-12d3-a456-426614174004")
+TEAM_ID = UUID("623e4567-e89b-12d3-a456-426614174005")
+
+
+@pytest.fixture
+def team(user_repository, group_repository, group_member_repository):
+    """A team with two owners, the leaver among them."""
+    user_repository.save(User(id=LEAVER_ID, username="leaver", email="leaver@example.com", name="Lea Ver"))
+    user_repository.save(User(id=STAYING_OWNER_ID, username="stay", email="stay@example.com", name="Stay Owner"))
+    group_repository.save_group(Group(id=TEAM_ID, name="Platform", is_personal=False))
+    group_member_repository.add_member(TEAM_ID, LEAVER_ID, is_owner=True)
+    group_member_repository.add_member(TEAM_ID, STAYING_OWNER_ID, is_owner=True)
+
+
+def _issue(service_account_repository, service_account_event_repository, name, issuer_id):
+    """An active account whose current token was issued by issuer_id."""
+    account = ServiceAccount.create(group_id=TEAM_ID, name=name)
+    service_account_repository.create([account])
+    service_account_event_repository.extend(
+        [
+            ServiceAccountCreatedEvent(
+                event_id=uuid4(),
+                occurred_on=NOW,
+                actor_principal_id=issuer_id,
+                service_account_id=account.id,
+                service_account_name=name,
+                group_id=TEAM_ID,
+                group_name="Platform",
+            )
+        ]
+    )
+    return account
+
+
+def _notices(event_publisher):
+    return event_publisher.get_published_events_of_type(ServiceAccountIssuerLeftGroupEvent)
+
+
+def _leave(use_case, requester_id=LEAVER_ID):
+    use_case.execute(RemoveUserFromGroupCommand(requester_id=requester_id, group_id=TEAM_ID, user_id=LEAVER_ID))
+
+
+def test_given_an_owner_who_issued_tokens_when_leaving_then_the_remaining_owners_are_told(
+    use_case, team, service_account_repository, service_account_event_repository, event_publisher
+):
+    _issue(service_account_repository, service_account_event_repository, "nightly", LEAVER_ID)
+    _issue(service_account_repository, service_account_event_repository, "deploy", LEAVER_ID)
+    _issue(service_account_repository, service_account_event_repository, "theirs", STAYING_OWNER_ID)
+
+    _leave(use_case)
+
+    (notice,) = _notices(event_publisher)
+    assert notice.group_id == TEAM_ID
+    assert notice.group_name == "Platform"
+    assert (notice.departed_user_id, notice.departed_user_name) == (LEAVER_ID, "Lea Ver")
+    assert notice.service_account_names == ("deploy", "nightly")
+    assert notice.remaining_owner_ids == (STAYING_OWNER_ID,)
+
+
+def test_given_a_demoted_issuer_when_an_owner_removes_them_then_the_remaining_owners_are_told(
+    use_case,
+    team,
+    group_member_repository,
+    service_account_repository,
+    service_account_event_repository,
+    event_publisher,
+):
+    _issue(service_account_repository, service_account_event_repository, "nightly", LEAVER_ID)
+    group_member_repository.remove_member(TEAM_ID, LEAVER_ID)
+    group_member_repository.add_member(TEAM_ID, LEAVER_ID, is_owner=False)
+
+    _leave(use_case, requester_id=STAYING_OWNER_ID)
+
+    (notice,) = _notices(event_publisher)
+    assert notice.service_account_names == ("nightly",)
+
+
+def test_given_a_token_renewed_by_someone_else_when_its_creator_leaves_then_nobody_is_told(
+    use_case, team, service_account_repository, service_account_event_repository, event_publisher
+):
+    account = _issue(service_account_repository, service_account_event_repository, "nightly", LEAVER_ID)
+    service_account_event_repository.extend(
+        [
+            ServiceAccountTokenRotatedEvent(
+                event_id=uuid4(),
+                occurred_on=NOW,
+                actor_principal_id=STAYING_OWNER_ID,
+                service_account_id=account.id,
+                service_account_name="nightly",
+                group_id=TEAM_ID,
+                group_name="Platform",
+            )
+        ]
+    )
+
+    _leave(use_case)
+
+    assert _notices(event_publisher) == []
+
+
+def test_given_a_revoked_account_when_its_issuer_leaves_then_nobody_is_told(
+    use_case, team, service_account_repository, service_account_event_repository, event_publisher
+):
+    account = _issue(service_account_repository, service_account_event_repository, "nightly", LEAVER_ID)
+    service_account_repository.revoke([account.id], NOW)
+
+    _leave(use_case)
+
+    assert _notices(event_publisher) == []
+
+
+def test_given_someone_who_issued_no_token_when_leaving_then_nobody_is_told(
+    use_case, team, service_account_repository, service_account_event_repository, event_publisher
+):
+    _issue(service_account_repository, service_account_event_repository, "theirs", STAYING_OWNER_ID)
+
+    _leave(use_case)
+
+    assert _notices(event_publisher) == []
+
+
+def test_given_the_notice_fails_when_leaving_then_the_departure_is_still_recorded_and_links_revoked(
+    use_case,
+    team,
+    group_member_repository,
+    group_event_repository,
+    service_account_departure_notice_service,
+    one_time_link_revocation_gateway,
+):
+    def fail(*args, **kwargs):
+        raise RuntimeError("service account store unavailable")
+
+    service_account_departure_notice_service.notify_departure = fail
+
+    _leave(use_case)
+
+    assert not group_member_repository.is_member(TEAM_ID, LEAVER_ID)
+    assert [event["event_type"] for event in group_event_repository.events] == ["UserRemovedFromGroupEvent"]
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == [LEAVER_ID]
+
+
+def test_given_a_departure_when_leaving_then_the_notice_comes_after_the_link_clean_up(
+    use_case, team, service_account_departure_notice_service, one_time_link_revocation_gateway
+):
+    steps = []
+    notify = service_account_departure_notice_service.notify_departure
+    revoke = one_time_link_revocation_gateway.revoke_unreadable_for_user
+
+    def _notify(*args, **kwargs):
+        steps.append("notice")
+        return notify(*args, **kwargs)
+
+    def _revoke(user_id):
+        steps.append("links")
+        return revoke(user_id)
+
+    service_account_departure_notice_service.notify_departure = _notify
+    one_time_link_revocation_gateway.revoke_unreadable_for_user = _revoke
+
+    _leave(use_case)
+
+    assert steps == ["links", "notice"]
+
+
+def test_given_a_refused_removal_when_the_target_issued_tokens_then_nobody_is_told(
+    use_case, team, service_account_repository, service_account_event_repository, event_publisher
+):
+    _issue(service_account_repository, service_account_event_repository, "nightly", LEAVER_ID)
+
+    with pytest.raises(CannotRemoveOwnerException):
+        _leave(use_case, requester_id=STAYING_OWNER_ID)
+
+    assert _notices(event_publisher) == []
+
+
+# ── One-time links of whoever leaves ──────────────────────────────────
+
+OWNER_ID = UUID("123e4567-e89b-12d3-a456-426614174000")
+CO_OWNER_ID = UUID("423e4567-e89b-12d3-a456-426614174003")
+MEMBER_ID = UUID("323e4567-e89b-12d3-a456-426614174002")
+
+
+def _team(
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+    group_member_repository: FakeGroupMemberRepository,
+    co_owner: bool = False,
+) -> None:
+    for user_id, name in ((OWNER_ID, "owner"), (CO_OWNER_ID, "co"), (MEMBER_ID, "member")):
+        user_repository.save(User(id=user_id, username=name, email=f"{name}@example.com", name=name))
+    group_repository.save_group(Group(id=TEAM_ID, name="Development Team", is_personal=False))
+    group_member_repository.add_member(TEAM_ID, OWNER_ID, is_owner=True)
+    if co_owner:
+        group_member_repository.add_member(TEAM_ID, CO_OWNER_ID, is_owner=True)
+    group_member_repository.add_member(TEAM_ID, MEMBER_ID, is_owner=False)
+
+
+@pytest.mark.parametrize(
+    ("requester_id", "user_id"),
+    [(OWNER_ID, MEMBER_ID), (MEMBER_ID, MEMBER_ID), (OWNER_ID, OWNER_ID)],
+    ids=["member excluded", "member leaves", "owner leaves"],
+)
+def test_given_a_departure_when_removing_then_revoke_the_links_the_leaver_can_no_longer_read(
+    use_case: RemoveUserFromGroupUseCase,
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+    group_member_repository: FakeGroupMemberRepository,
+    one_time_link_revocation_gateway: FakeOneTimeLinkRevocationGateway,
+    requester_id: UUID,
+    user_id: UUID,
+):
+    _team(user_repository, group_repository, group_member_repository, co_owner=True)
+
+    use_case.execute(RemoveUserFromGroupCommand(requester_id=requester_id, group_id=TEAM_ID, user_id=user_id))
+
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == [user_id]
+
+
+def test_given_a_refused_departure_when_removing_then_revoke_no_link(
+    use_case: RemoveUserFromGroupUseCase,
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+    group_member_repository: FakeGroupMemberRepository,
+    one_time_link_revocation_gateway: FakeOneTimeLinkRevocationGateway,
+):
+    _team(user_repository, group_repository, group_member_repository)
+
+    with pytest.raises(CannotRemoveLastOwnerException):
+        use_case.execute(RemoveUserFromGroupCommand(requester_id=OWNER_ID, group_id=TEAM_ID, user_id=OWNER_ID))
+
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == []
+
+
+def test_given_link_revocation_fails_when_removing_then_the_departure_is_still_recorded(
+    use_case: RemoveUserFromGroupUseCase,
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+    group_member_repository: FakeGroupMemberRepository,
+    group_event_repository,
+    one_time_link_revocation_gateway: FakeOneTimeLinkRevocationGateway,
+):
+    """The member row is already gone: a failed clean-up must not hide that from the caller or the audit."""
+    _team(user_repository, group_repository, group_member_repository)
+
+    def fail(user_id: UUID) -> int:
+        raise RuntimeError("link store unavailable")
+
+    one_time_link_revocation_gateway.revoke_unreadable_for_user = fail  # type: ignore[method-assign]
+
+    use_case.execute(RemoveUserFromGroupCommand(requester_id=OWNER_ID, group_id=TEAM_ID, user_id=MEMBER_ID))
+
+    assert not group_member_repository.is_member(TEAM_ID, MEMBER_ID)
+    assert [event["event_type"] for event in group_event_repository.events] == ["UserRemovedFromGroupEvent"]

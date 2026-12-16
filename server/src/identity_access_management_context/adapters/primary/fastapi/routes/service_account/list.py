@@ -35,6 +35,10 @@ class ServiceAccountSummary(BaseModel):
     last_used_at: datetime | None
     expires_if_unused_at: datetime | None
     idle_expired: bool
+    issued_by_former_member: bool = Field(
+        description="True when the current token was issued by someone no longer in the group. "
+        "Renewing the token clears it."
+    )
 
 
 class ListServiceAccounts(BaseModel):
@@ -95,6 +99,7 @@ def list_service_accounts(
                     last_used_at=item.last_used_at,
                     expires_if_unused_at=item.expires_if_unused_at,
                     idle_expired=item.idle_expired,
+                    issued_by_former_member=item.issued_by_former_member,
                 )
                 for item in response.items
             ],

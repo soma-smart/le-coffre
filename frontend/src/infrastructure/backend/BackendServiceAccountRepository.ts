@@ -133,6 +133,7 @@ function toServiceAccount(dto: ServiceAccountSummary): ServiceAccount {
     lastRotatedAt: dto.last_rotated_at ?? null,
     expiresIfUnusedAt: dto.expires_if_unused_at ?? null,
     idleExpired: dto.idle_expired,
+    issuedByFormerMember: dto.issued_by_former_member,
   }
 }
 

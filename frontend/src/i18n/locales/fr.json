@@ -20,6 +20,7 @@
     "unknownGroup": "groupe inconnu",
     "unknown": "Inconnu",
     "deletedPassword": "mot de passe supprimé",
+    "unavailablePassword": "mot de passe inaccessible",
     "vaultLockedSummary": "Coffre verrouillé",
     "vaultLockedDetail": "Le coffre est verrouillé. Veuillez le déverrouiller pour continuer.",
     "rateLimitedSummary": "Trop de requêtes",
@@ -43,7 +44,9 @@
       "active": "actif",
       "read": "lu",
       "revoked": "révoqué",
-      "expired": "expiré"
+      "expired": "expiré",
+      "revokedSecretChanged": "révoqué : mot de passe modifié",
+      "revokedCreatorLostAccess": "révoqué : accès perdu"
     },
     "serviceAccountStatus": {
       "active": "actif",
@@ -577,7 +580,9 @@
       "updatedDetail": "Mot de passe mis à jour avec succès",
       "createdDetail": "Mot de passe créé avec succès",
       "updateFailedFallback": "Échec de la mise à jour du mot de passe",
-      "createFailedFallback": "Échec de la création du mot de passe"
+      "createFailedFallback": "Échec de la création du mot de passe",
+      "activeLinksWarning": "{count} lien à usage unique actif donne accès à ce mot de passe. Il sera révoqué. | {count} liens à usage unique actifs donnent accès à ce mot de passe. Ils seront révoqués.",
+      "keepOneTimeLinks": "Garder les liens actifs (ils donneront le nouveau mot de passe)"
     },
     "groupDetailsModal": {
       "defaultTitle": "Détails du groupe",
@@ -805,7 +810,9 @@
       "neverUsedLabel": "· jamais utilisé",
       "newTokenNeverUsedLabel": "· nouveau jeton jamais utilisé",
       "expiresIfUnusedLabel": "· expire {relative} si inutilisé",
-      "idleExpiredLabel": "· inutilisé trop longtemps, renouvelez son jeton pour le réutiliser"
+      "idleExpiredLabel": "· inutilisé trop longtemps, renouvelez son jeton pour le réutiliser",
+      "issuedByFormerMember": "Jeton émis par une personne qui a quitté le groupe",
+      "issuedByFormerMemberHint": "Renouvelez ce jeton, ou révoquez le compte s'il ne sert plus"
     },
     "serviceAccountConnectionGuide": {
       "title": "Brancher un automate",

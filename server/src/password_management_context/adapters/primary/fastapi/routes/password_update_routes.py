@@ -33,6 +33,7 @@ class UpdatePasswordRequest(BaseModel):
     folder: str | None = None
     login: str | None = None
     url: str | None = None
+    keep_one_time_links: bool = False
 
     @field_validator("url")
     @classmethod
@@ -61,6 +62,8 @@ def update_password(
     - **folder**: Optional folder to organize the password
     - **login**: Optional login/username associated with the password entry
     - **url**: Optional URL associated with the password entry
+    - **keep_one_time_links**: When the password changes, leave its active one-time links
+      usable (they will reveal the new value) instead of revoking them
     - **Authentication**: Requires authentication via access_token cookie
     """
     try:
@@ -72,6 +75,7 @@ def update_password(
             folder=request.folder,
             login=request.login,
             url=request.url,
+            keep_one_time_links=request.keep_one_time_links,
         )
 
         usecase.execute(command)

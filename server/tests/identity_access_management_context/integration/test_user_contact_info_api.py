@@ -7,7 +7,7 @@ from sqlmodel import Session
 from identity_access_management_context.adapters.primary.private_api import (
     UserContactInfoApi,
 )
-from identity_access_management_context.domain.entities import User
+from identity_access_management_context.domain.entities import PasswordCredentialRecord, User
 
 
 def _build_api(database_engine) -> UserContactInfoApi:
@@ -76,3 +76,42 @@ def test_given_no_ids_should_return_no_contacts_without_querying(database_engine
 
     assert api.get_contacts([]) == []
     assert queries == [0]
+
+
+def test_given_an_email_with_a_password_login_should_return_its_holder(
+    database_engine, sql_user_repository, sql_password_credential_record_repository
+):
+    alice_id = uuid4()
+    sql_user_repository.save(User(id=alice_id, username="alice", email="alice@example.com", name="Alice", roles=[]))
+    sql_password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=alice_id, email="alice@example.com", password_hash=b"hash")
+    )
+
+    contact = _build_api(database_engine).get_password_login_contact("alice@example.com")
+
+    assert contact is not None
+    assert (contact.user_id, contact.email, contact.display_name) == (alice_id, "alice@example.com", "Alice")
+
+
+def test_given_an_email_without_a_password_login_should_return_nothing(database_engine, sql_user_repository):
+    # An SSO-only account has no password to guess: nothing to warn about.
+    sql_user_repository.save(User(id=uuid4(), username="sso", email="sso@example.com", name="SSO User", roles=[]))
+
+    assert _build_api(database_engine).get_password_login_contact("sso@example.com") is None
+    assert _build_api(database_engine).get_password_login_contact("nobody@example.com") is None
+
+
+def test_given_an_email_spelled_differently_should_still_return_its_holder(
+    database_engine, sql_user_repository, sql_password_credential_record_repository
+):
+    # The attempt counters ignore case and spaces: the warning must reach whoever they counted for.
+    alice_id = uuid4()
+    sql_user_repository.save(User(id=alice_id, username="alice", email="alice@example.com", name="Alice", roles=[]))
+    sql_password_credential_record_repository.save(
+        PasswordCredentialRecord(principal_id=alice_id, email="alice@example.com", password_hash=b"hash")
+    )
+
+    contact = _build_api(database_engine).get_password_login_contact(" Alice@EXAMPLE.com ")
+
+    assert contact is not None
+    assert contact.user_id == alice_id

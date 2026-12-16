@@ -56,13 +56,10 @@ class CreateServiceAccountUseCase(
         # Check the service account name
         name = ServiceAccount.validated_service_account_name(command.name)
 
-        # Retrieve active service accounts of the group
-        group_accounts = self._repository.list_for_groups((command.group_id,))
-        active_service_accounts = [account for account in group_accounts if account.is_active]
-
-        # Check that there is not the maximum number of accounts created already
-        if len(active_service_accounts) >= self._max_active_accounts:
-            raise TooManyActiveServiceAccountsError(len(active_service_accounts), self._max_active_accounts)
+        # Counted under the group's lock, held until the insert below commits.
+        active_count = self._repository.count_active_for_update(command.group_id)
+        if active_count >= self._max_active_accounts:
+            raise TooManyActiveServiceAccountsError(active_count, self._max_active_accounts)
 
         # Check that there is not the maximum number of accounts created already
         # NOTE: Not sure we want this

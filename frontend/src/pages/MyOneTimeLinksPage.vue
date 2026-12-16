@@ -88,6 +88,7 @@ onMounted(() => fetchLinks())
             :links="links"
             :loading="loading"
             :revoking-id="revokingId"
+            :missing-password-label="t('common.unavailablePassword')"
             @revoke="handleRevoke"
           />
         </template>

@@ -61,6 +61,7 @@ class ListOneTimeLinksUseCase(TracedUseCase):
                     expires_at=link.expires_at,
                     read_at=link.read_at,
                     revoked_at=link.revoked_at,
+                    revocation_reason=link.revocation_reason,
                 )
                 for link in links
             ],

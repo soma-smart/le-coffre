@@ -14,6 +14,9 @@ from config import (
 from identity_access_management_context.adapters.primary.private_api import (
     UserInfoApi,
 )
+from identity_access_management_context.adapters.secondary.group_access_gateway_adapter import (
+    GroupAccessGatewayAdapter,
+)
 from identity_access_management_context.adapters.secondary.private_api import (
     PrivateApiGroupUsageGateway,
     PrivateApiOneTimeLinkRevocationGateway,
@@ -60,6 +63,7 @@ from identity_access_management_context.application.gateways import (
     UserRepository,
 )
 from identity_access_management_context.application.services import (
+    ServiceAccountDepartureNoticeService,
     ServiceAccountPermissionService,
     ServiceAccountRevocationService,
 )
@@ -120,7 +124,11 @@ from password_management_context.adapters.secondary import (
     SqlOneTimeLinkRepository,
     SqlPasswordPermissionsRepository,
 )
-from password_management_context.application.use_cases import IsGroupUsedUseCase
+from password_management_context.application.services import PasswordReadAccessService
+from password_management_context.application.use_cases import (
+    IsGroupUsedUseCase,
+    RevokeUnreadableOneTimeLinksForCreatorUseCase,
+)
 from security.client_ip import resolve_client_ip
 from shared_kernel.adapters.primary.dependencies import get_session
 from shared_kernel.adapters.secondary.utc_time_gateway import UtcTimeGateway
@@ -216,7 +224,17 @@ def get_one_time_link_revocation_gateway(
     session: Session = Depends(get_session),
 ) -> OneTimeLinkRevocationGateway:
     one_time_link_repository = SqlOneTimeLinkRepository(session)
-    revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, UtcTimeGateway())
+    time_gateway = UtcTimeGateway()
+    read_access_service = PasswordReadAccessService(
+        SqlPasswordPermissionsRepository(session),
+        GroupAccessGatewayAdapter(
+            SqlGroupRepository(session), SqlGroupMemberRepository(session), SqlServiceAccountRepository(session)
+        ),
+    )
+    revoke_unreadable_use_case = RevokeUnreadableOneTimeLinksForCreatorUseCase(
+        one_time_link_repository, read_access_service, time_gateway
+    )
+    revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, time_gateway, revoke_unreadable_use_case)
     return PrivateApiOneTimeLinkRevocationGateway(revocation_api)
 
 
@@ -307,6 +325,20 @@ def get_get_user_usecase(
     return GetUserUseCase(user_repository)
 
 
+def get_service_account_departure_notice_service(
+    service_account_repository: ServiceAccountRepository = Depends(get_service_account_repository),
+    service_account_event_repository: ServiceAccountEventRepository = Depends(get_service_account_event_repository),
+    group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
+    event_publisher: DomainEventPublisher = Depends(get_event_publisher),
+) -> ServiceAccountDepartureNoticeService:
+    return ServiceAccountDepartureNoticeService(
+        service_account_repository,
+        service_account_event_repository,
+        group_member_repository,
+        event_publisher,
+    )
+
+
 def get_delete_user_usecase(
     user_repository: UserRepository = Depends(get_user_repository),
     group_repository: GroupRepository = Depends(get_group_repository),
@@ -323,6 +355,10 @@ def get_delete_user_usecase(
     service_account_revocation_service: ServiceAccountRevocationService = Depends(
         get_service_account_revocation_service
     ),
+    group_usage_gateway: GroupUsageGateway = Depends(get_group_usage_gateway),
+    service_account_departure_notice_service: ServiceAccountDepartureNoticeService = Depends(
+        get_service_account_departure_notice_service
+    ),
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -336,6 +372,8 @@ def get_delete_user_usecase(
         time_provider,
         auth_session_repository,
         service_account_revocation_service,
+        group_usage_gateway,
+        service_account_departure_notice_service,
     )
 
 
@@ -360,6 +398,10 @@ def get_update_user_usecase(
     )
 
 
+def get_login_lockout_gateway(request: Request) -> LoginLockoutGateway:
+    return request.app.state.login_lockout_gateway
+
+
 def get_update_user_password_usecase(
     password_credential_record_repository: PasswordCredentialRecordRepository = Depends(
         get_password_credential_record_repository
@@ -374,6 +416,7 @@ def get_update_user_password_usecase(
     ),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     admin_event_repository: AdminEventRepository = Depends(get_admin_event_repository),
+    login_lockout_gateway: LoginLockoutGateway = Depends(get_login_lockout_gateway),
 ):
     return UpdateUserPasswordUseCase(
         password_credential_record_repository,
@@ -385,6 +428,7 @@ def get_update_user_password_usecase(
         token_credential_record_repository,
         event_publisher,
         admin_event_repository,
+        login_lockout_gateway,
     )
 
 
@@ -430,10 +474,6 @@ def get_get_user_me_usecase(
 
 
 # Authentication Use Cases
-def get_login_lockout_gateway(request: Request) -> LoginLockoutGateway:
-    return request.app.state.login_lockout_gateway
-
-
 def get_password_authenticator(
     password_credential_record_repository: PasswordCredentialRecordRepository = Depends(
         get_password_credential_record_repository
@@ -543,6 +583,9 @@ def get_sso_login_usecase(
     sso_authenticator: SSOAuthenticator = Depends(get_sso_authenticator),
     sso_credential_record_repository: SSOCredentialRecordRepository = Depends(get_sso_credential_record_repository),
     user_repository: UserRepository = Depends(get_user_repository),
+    password_credential_record_repository: PasswordCredentialRecordRepository = Depends(
+        get_password_credential_record_repository
+    ),
     auth_session_repository: AuthSessionRepository = Depends(get_auth_session_repository),
     password_hashing_gateway: PasswordHashingGateway = Depends(get_password_hashing_gateway),
     token_gateway: TokenGateway = Depends(get_token_gateway),
@@ -559,6 +602,7 @@ def get_sso_login_usecase(
         sso_authenticator,
         sso_credential_record_repository,
         user_repository,
+        password_credential_record_repository,
         auth_session_repository,
         password_hashing_gateway,
         token_gateway,
@@ -682,6 +726,10 @@ def get_remove_user_from_group_usecase(
     group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
+    one_time_link_revocation_gateway: OneTimeLinkRevocationGateway = Depends(get_one_time_link_revocation_gateway),
+    service_account_departure_notice_service: ServiceAccountDepartureNoticeService = Depends(
+        get_service_account_departure_notice_service
+    ),
 ):
     return RemoveUserFromGroupUseCase(
         user_repository,
@@ -689,6 +737,8 @@ def get_remove_user_from_group_usecase(
         group_member_repository,
         event_publisher,
         group_event_repository,
+        one_time_link_revocation_gateway,
+        service_account_departure_notice_service,
     )
 
 

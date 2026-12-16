@@ -20,6 +20,7 @@
     "unknownGroup": "unknown group",
     "unknown": "Unknown",
     "deletedPassword": "deleted password",
+    "unavailablePassword": "unavailable password",
     "vaultLockedSummary": "Vault Locked",
     "vaultLockedDetail": "The vault is locked. Please unlock it to continue.",
     "rateLimitedSummary": "Rate Limited",
@@ -43,7 +44,9 @@
       "active": "active",
       "read": "read",
       "revoked": "revoked",
-      "expired": "expired"
+      "expired": "expired",
+      "revokedSecretChanged": "revoked: password changed",
+      "revokedCreatorLostAccess": "revoked: access lost"
     },
     "serviceAccountStatus": {
       "active": "active",
@@ -577,7 +580,9 @@
       "updatedDetail": "Password updated successfully",
       "createdDetail": "Password created successfully",
       "updateFailedFallback": "Failed to update password",
-      "createFailedFallback": "Failed to create password"
+      "createFailedFallback": "Failed to create password",
+      "activeLinksWarning": "{count} active one-time link points to this password. It will be revoked. | {count} active one-time links point to this password. They will be revoked.",
+      "keepOneTimeLinks": "Keep active links (they will reveal the new password)"
     },
     "groupDetailsModal": {
       "defaultTitle": "Group Details",
@@ -805,7 +810,9 @@
       "neverUsedLabel": "· never used",
       "newTokenNeverUsedLabel": "· new token never used",
       "expiresIfUnusedLabel": "· expires {relative} if unused",
-      "idleExpiredLabel": "· unused for too long, renew its token to use it again"
+      "idleExpiredLabel": "· unused for too long, renew its token to use it again",
+      "issuedByFormerMember": "Token issued by someone who left the group",
+      "issuedByFormerMemberHint": "Renew this token, or revoke the account if it is no longer used"
     },
     "serviceAccountConnectionGuide": {
       "title": "Connect an automation",

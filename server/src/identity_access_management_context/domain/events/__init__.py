@@ -9,6 +9,7 @@ from .extension_token_revoked_event import ExtensionTokenRevokedEvent
 from .group_created_event import GroupCreatedEvent
 from .group_deleted_event import GroupDeletedEvent
 from .group_updated_event import GroupUpdatedEvent
+from .login_attempts_slowed_event import LoginAttemptsSlowedEvent
 from .owner_added_to_group_event import OwnerAddedToGroupEvent
 from .owner_demoted_to_member_event import OwnerDemotedToMemberEvent
 from .service_account import (
@@ -17,6 +18,7 @@ from .service_account import (
     ServiceAccountsListedEvent,
     ServiceAccountTokenRotatedEvent,
 )
+from .service_account_issuer_left_group_event import ServiceAccountIssuerLeftGroupEvent
 from .sso_configured_event import SsoConfiguredEvent
 from .sso_login_event import SsoLoginEvent
 from .token_authentication_failed_event import TokenAuthenticationFailedEvent
@@ -28,6 +30,7 @@ from .user_updated_event import UserUpdatedEvent
 
 __all__ = [
     "ExtensionPairedEvent",
+    "LoginAttemptsSlowedEvent",
     "ExtensionPairingApprovedEvent",
     "ExtensionPairingDeniedEvent",
     "ExtensionTokenRevokedEvent",
@@ -52,4 +55,5 @@ __all__ = [
     "ServiceAccountTokenRotatedEvent",
     "ServiceAccountRevokedEvent",
     "ServiceAccountsListedEvent",
+    "ServiceAccountIssuerLeftGroupEvent",
 ]

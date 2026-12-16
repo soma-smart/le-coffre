@@ -30,6 +30,7 @@ data:
   # Login lockout
   LOGIN_MAX_FAILED_ATTEMPTS: {{ .Values.config.loginLockout.maxFailedAttempts | quote }}
   LOGIN_LOCKOUT_SECONDS: {{ .Values.config.loginLockout.lockoutSeconds | quote }}
+  LOGIN_EMAIL_SLOWDOWN_THRESHOLD: {{ .Values.config.loginLockout.emailSlowdownThreshold | quote }}
   # Service accounts
   MAX_ACTIVE_SERVICE_ACCOUNTS_PER_GROUP: {{ .Values.config.serviceAccounts.maxActivePerGroup | quote }}
   SERVICE_ACCOUNT_TOKEN_INACTIVITY_DAYS: {{ .Values.config.serviceAccounts.tokenInactivityDays | quote }}

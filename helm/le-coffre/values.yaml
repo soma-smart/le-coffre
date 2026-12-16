@@ -182,6 +182,10 @@ config:
     maxFailedAttempts: 5
     # Duration in seconds the account stays locked once the threshold is hit.
     lockoutSeconds: 300
+    # Failed attempts on one email, across all addresses, before attempts are
+    # slowed down (wait doubling up to lockoutSeconds), except from addresses
+    # that signed in to the account in the last 30 days. 0 disables.
+    emailSlowdownThreshold: 20
 
   # Service accounts — group-owned machine identities.
   serviceAccounts:
