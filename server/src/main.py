@@ -43,6 +43,7 @@ from config import (
     get_rate_limit_vault_sensitive_max_requests,
     get_rate_limit_vault_sensitive_window_seconds,
     get_rate_limit_window_seconds,
+    get_service_account_token_inactivity_seconds,
     get_smtp_from_address,
     get_smtp_host,
     get_smtp_password,
@@ -226,6 +227,9 @@ async def _shutdown_notification_executor(executor: ThreadPoolExecutor, timeout_
 async def lifespan(app: FastAPI):
     app.state.ready = False
     app.state.migration_failed = False
+
+    # Read on every authentication, cookie ones included: a bad value must stop the startup instead.
+    get_service_account_token_inactivity_seconds()
 
     engine = _build_engine(get_database_url())
 

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import override
 from uuid import UUID
 
-from sqlalchemy import case, null, or_
+from sqlalchemy import case, or_
 from sqlmodel import Session, delete, select, update
 
 from identity_access_management_context.application.gateways import (
@@ -113,19 +113,16 @@ class SqlTokenCredentialRecordRepository(SQLBaseRepository, TokenCredentialRecor
         return True
 
     @override
-    def replace_token_hashes(self, token_hashes: Iterable[str], new_token_hashes: Iterable[str]) -> None:
+    def replace_token_hashes(
+        self, token_hashes: Iterable[str], new_token_hashes: Iterable[str], issued_at: datetime
+    ) -> None:
         new_token_hash_by_old = dict(zip(token_hashes, new_token_hashes, strict=True))
         result = self._session.exec(  # type: ignore[call-overload]
             update(TokenCredentialRecordTable)
             .where(TokenCredentialRecordTable.token_hash.in_(list(new_token_hash_by_old)))  # type: ignore[attr-defined]
             .values(
                 token_hash=case(new_token_hash_by_old, value=TokenCredentialRecordTable.token_hash),
-                # A new token has not been used yet, whatever the old one was. Kept where
-                # it runs `max_idle`, or the new token would never go idle before its first use.
-                last_used_at=case(
-                    (TokenCredentialRecordTable.max_idle_seconds.is_(None), null()),  # type: ignore[union-attr]
-                    else_=TokenCredentialRecordTable.last_used_at,
-                ),
+                last_used_at=to_naive_utc(issued_at),
             )
         )
 

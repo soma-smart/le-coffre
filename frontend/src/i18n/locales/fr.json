@@ -50,6 +50,7 @@
     },
     "serviceAccountStatus": {
       "active": "actif",
+      "expired": "expiré",
       "revoked": "révoqué"
     },
     "eventTypes": {
@@ -808,6 +809,8 @@
       "lastUsedLabel": "· utilisé {relative}",
       "neverUsedLabel": "· jamais utilisé",
       "newTokenNeverUsedLabel": "· nouveau jeton jamais utilisé",
+      "expiresIfUnusedLabel": "· expire {relative} si inutilisé",
+      "idleExpiredLabel": "· inutilisé trop longtemps, renouvelez son jeton pour le réutiliser",
       "issuedByFormerMember": "Jeton émis par une personne qui a quitté le groupe",
       "issuedByFormerMemberHint": "Renouvelez ce jeton, ou révoquez le compte s'il ne sert plus"
     },

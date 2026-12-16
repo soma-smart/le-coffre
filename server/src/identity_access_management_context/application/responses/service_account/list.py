@@ -38,6 +38,12 @@ class ServiceAccountSummaryResponse(ServiceAccountItemResponse):
     last_used_at: datetime | None
     """Time a token of the account last authenticated, coarsened."""
 
+    expires_if_unused_at: datetime | None
+    """When the account stops authenticating unless used before. Never, if None."""
+
+    idle_expired: bool
+    """Whether the account went unused for too long: rotating gives it a working token again."""
+
     issued_by_former_member: bool
     """Whether the current token was issued by someone no longer in the group."""
 

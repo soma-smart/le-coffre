@@ -90,6 +90,15 @@ def test_given_an_owner_when_creating_then_returns_a_token_and_stores_only_its_h
     assert credential_record.token_hash != response.token
 
 
+def test_given_a_creation_when_it_succeeds_then_the_token_idle_clock_starts_at_issuance(
+    use_case, owner, groups, token_credential_record_repository, time_provider
+):
+    response = _create(use_case, owner)
+
+    (credential_record,) = token_credential_record_repository.list_by_principal_id(response.id)
+    assert credential_record.last_used_at == time_provider.get_current_time()
+
+
 def test_given_an_owner_of_a_personal_group_when_creating_then_it_succeeds(
     use_case, owner, group_repository, group_member_repository
 ):

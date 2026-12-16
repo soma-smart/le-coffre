@@ -27,6 +27,7 @@ from tests.fakes import FakeDomainEventPublisher
 from tests.identity_access_management_context.unit.fakes import (
     FakeAdminEventRepository,
     FakePrincipalRepository,
+    FakeServiceAccountEventRepository,
     FakeServiceAccountRepository,
     FakeTokenCredentialRecordRepository,
     FakeUserRepository,
@@ -55,9 +56,15 @@ def client(service_account_and_token, admin_event_repository):
     account, token = service_account_and_token
     service_account_repository = FakeServiceAccountRepository()
     service_account_repository.create([account])
-    token_credential_record_repository = FakeTokenCredentialRecordRepository()
-    token_credential_record_repository.create([TokenCredentialRecord(principal_id=account.id, token_hash=token.hash)])
     time_provider = FakeTimeGateway()
+    token_credential_record_repository = FakeTokenCredentialRecordRepository()
+    token_credential_record_repository.create(
+        [
+            TokenCredentialRecord(
+                principal_id=account.id, token_hash=token.hash, last_used_at=time_provider.get_current_time()
+            )
+        ]
+    )
     authenticate_usecase = AuthenticateTokenUseCase(
         TokenAuthenticator(
             principal_repository=FakePrincipalRepository(FakeUserRepository(), service_account_repository),
@@ -66,10 +73,12 @@ def client(service_account_and_token, admin_event_repository):
         ),
         token_credential_record_repository,
         service_account_repository,
+        FakeServiceAccountEventRepository(),
         FakeDomainEventPublisher(),
         admin_event_repository,
         time_provider,
         300,
+        180 * 86400,
     )
 
     def validate(command):

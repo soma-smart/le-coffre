@@ -80,7 +80,7 @@ class RotateServiceAccountTokenUseCase(
         token = TokenCredential.generate()
         try:
             self._token_credential_record_repository.replace_token_hashes(
-                (credential_record.token_hash,), (token.hash,)
+                (credential_record.token_hash,), (token.hash,), self._time_provider.get_current_time()
             )
         except CannotRotateTokenCredentialError as e:
             raise ServiceAccountAlreadyRevokedException(account.id) from e

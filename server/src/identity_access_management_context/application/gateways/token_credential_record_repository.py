@@ -20,11 +20,12 @@ class TokenCredentialRecordRepository(Protocol):
     def create(self, credential_records: Iterable[TokenCredentialRecord]) -> None:
         """Store token credential records, alongside any the principals already hold."""
 
-    def replace_token_hashes(self, token_hashes: Iterable[str], new_token_hashes: Iterable[str]) -> None:
-        """Replace token hashes with new token hashes, and forget when the old tokens were last used.
+    def replace_token_hashes(
+        self, token_hashes: Iterable[str], new_token_hashes: Iterable[str], issued_at: datetime
+    ) -> None:
+        """Replace token hashes with new token hashes, last used at their issuance.
 
-        Kept where `max_idle` applies: forgetting it would stop the replacement
-        from ever going idle until its first use.
+        Whatever the old tokens' use, the new ones start their idle clock afresh.
 
         Raises:
             CannotRotateTokenCredentialError: if any of the token hashes is no longer stored. Nothing is replaced then.

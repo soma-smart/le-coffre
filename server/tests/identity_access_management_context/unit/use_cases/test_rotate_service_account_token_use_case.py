@@ -117,6 +117,17 @@ def test_given_an_active_account_when_rotating_then_the_stored_hash_is_replaced(
     assert service_account_event_repository.events[-1]["occurred_on"] == LATER
 
 
+def test_given_a_long_unused_token_when_rotating_then_the_new_token_idle_clock_starts_at_rotation(
+    use_case, owner, account, token_credential_record_repository, time_provider
+):
+    time_provider.set_current_time(LATER)
+
+    _rotate(use_case, owner, account.id)
+
+    (stored,) = token_credential_record_repository.list_by_principal_id(account.id)
+    assert stored.last_used_at == LATER
+
+
 def test_given_a_rotation_when_it_succeeds_then_the_account_keeps_its_identity(
     use_case, owner, account, service_account_repository
 ):
@@ -195,10 +206,10 @@ def test_given_a_revocation_landing_mid_rotation_when_rotating_then_it_is_refuse
     """The revocation deletes the account's tokens after they were listed, before they are replaced."""
     replace = token_credential_record_repository.replace_token_hashes
 
-    def revoke_then_replace(token_hashes, new_token_hashes):
+    def revoke_then_replace(*args):
         token_credential_record_repository.delete_by_principal_ids([account.id])
         service_account_repository.revoke([account.id], NOW)
-        replace(token_hashes, new_token_hashes)
+        replace(*args)
 
     monkeypatch.setattr(token_credential_record_repository, "replace_token_hashes", revoke_then_replace)
     events_before = len(service_account_event_repository.events)
@@ -213,7 +224,7 @@ def test_given_a_revocation_landing_mid_rotation_when_rotating_then_it_is_refuse
 def test_given_tokens_deleted_concurrently_when_rotating_then_it_is_refused(
     use_case, owner, account, token_credential_record_repository, monkeypatch
 ):
-    def deleted_meanwhile(_token_hashes, _new_token_hashes):
+    def deleted_meanwhile(*_args):
         raise CannotRotateTokenCredentialError()
 
     monkeypatch.setattr(token_credential_record_repository, "replace_token_hashes", deleted_meanwhile)

@@ -85,6 +85,8 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
       revokedAt: null,
       lastUsedAt: null,
       lastRotatedAt: null,
+      expiresIfUnusedAt: null,
+      idleExpired: false,
       issuedByFormerMember: false,
     })
     return { id, groupId, name, token }
@@ -107,6 +109,7 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
     this.accounts.set(account.id, {
       ...account,
       lastRotatedAt: new Date().toISOString(),
+      idleExpired: false,
       issuedByFormerMember: false,
     })
     return { id: account.id, token: this.tokenGenerator() }
@@ -114,7 +117,13 @@ export class InMemoryServiceAccountRepository implements ServiceAccountRepositor
 
   async revoke(serviceAccountId: string): Promise<void> {
     const account = this.usableAccount(serviceAccountId)
-    this.accounts.set(account.id, { ...account, revokedAt: new Date().toISOString() })
+    this.accounts.set(account.id, {
+      ...account,
+      revokedAt: new Date().toISOString(),
+      expiresIfUnusedAt: null,
+      idleExpired: false,
+      issuedByFormerMember: false,
+    })
   }
 
   apiUrl(): string {

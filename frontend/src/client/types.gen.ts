@@ -1459,6 +1459,14 @@ export type ServiceAccountSummary = {
      */
     last_used_at: string | null;
     /**
+     * Expires If Unused At
+     */
+    expires_if_unused_at: string | null;
+    /**
+     * Idle Expired
+     */
+    idle_expired: boolean;
+    /**
      * Issued By Former Member
      *
      * True when the current token was issued by someone no longer in the group. Renewing the token clears it.
