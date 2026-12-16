@@ -1,5 +1,7 @@
 """A group owner manages its service accounts: who may, how many, and what the group history keeps."""
 
+import time
+
 import pytest
 
 from tests.e2e.conftest import get_personal_group_id
@@ -134,13 +136,20 @@ def test_given_a_co_owner_who_issued_a_token_when_they_leave_then_the_account_is
 
     assert flagged() == [False]
 
+    def renewal_email_attempted() -> bool:
+        return any("service-account renewal email" in record.getMessage() for record in caplog.records)
+
     with caplog.at_level(
         "ERROR", logger="notification_context.application.use_cases.notify_service_account_issuer_left_use_case"
     ):
         left = co_owner.delete(f"/api/groups/{team_group_id}/members/{co_owner_id}")
-    assert left.status_code in (200, 204), left.text
-    # SMTP is unreachable in tests: the logged failure proves the remaining owners' email was attempted.
-    assert any("service-account renewal email" in record.getMessage() for record in caplog.records)
+        assert left.status_code in (200, 204), left.text
+        # SMTP is unreachable in tests: the logged failure proves the remaining owners' email was attempted.
+        # It goes out on an executor, after the response.
+        deadline = time.monotonic() + 10
+        while not renewal_email_attempted() and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert renewal_email_attempted()
     assert flagged() == [True]
 
     rotated = authenticated_admin_client.post(f"{SERVICE_ACCOUNTS}/{account.json()['id']}/rotate")
