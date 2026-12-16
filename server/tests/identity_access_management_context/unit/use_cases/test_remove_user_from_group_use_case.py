@@ -722,6 +722,29 @@ def test_given_the_notice_fails_when_leaving_then_the_departure_is_still_recorde
     assert one_time_link_revocation_gateway.unreadable_revoked_for == [LEAVER_ID]
 
 
+def test_given_a_departure_when_leaving_then_the_notice_comes_after_the_link_clean_up(
+    use_case, team, service_account_departure_notice_service, one_time_link_revocation_gateway
+):
+    steps = []
+    notify = service_account_departure_notice_service.notify_departure
+    revoke = one_time_link_revocation_gateway.revoke_unreadable_for_user
+
+    def _notify(*args, **kwargs):
+        steps.append("notice")
+        return notify(*args, **kwargs)
+
+    def _revoke(user_id):
+        steps.append("links")
+        return revoke(user_id)
+
+    service_account_departure_notice_service.notify_departure = _notify
+    one_time_link_revocation_gateway.revoke_unreadable_for_user = _revoke
+
+    _leave(use_case)
+
+    assert steps == ["links", "notice"]
+
+
 def test_given_a_refused_removal_when_the_target_issued_tokens_then_nobody_is_told(
     use_case, team, service_account_repository, service_account_event_repository, event_publisher
 ):

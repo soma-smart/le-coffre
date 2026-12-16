@@ -93,8 +93,9 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
             actor_principal_id=command.requester_id,
             event_data={"group_id": str(command.group_id), "user_id": str(command.user_id)},
         )
-        self._notify_owners_of_tokens_issued_by_the_leaver(command.user_id, group)
         self._revoke_links_the_leaver_can_no_longer_read(command.user_id)
+        # Last: its lookups are the likeliest to fail, and the listing flags such tokens anyway.
+        self._notify_owners_of_tokens_issued_by_the_leaver(command.user_id, group)
 
     def _notify_owners_of_tokens_issued_by_the_leaver(self, user_id: UUID, group: Group) -> None:
         # The removal is committed by now: a failed notice must neither turn it into an error nor skip what follows.
