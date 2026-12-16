@@ -1,3 +1,4 @@
+from concurrent.futures import Executor, Future
 from uuid import uuid4
 
 from identity_access_management_context.adapters.primary.private_api import UserContactInfoApi
@@ -10,6 +11,15 @@ from notification_context.application.use_cases import NotifyServiceAccountIssue
 from shared_kernel.adapters.secondary import SmtpEmailGateway
 
 
+class _InlineExecutor(Executor):
+    """Runs each job on submission, on the test's thread, where its database lives."""
+
+    def submit(self, fn, /, *args, **kwargs) -> Future:
+        future: Future = Future()
+        future.set_result(fn(*args, **kwargs))
+        return future
+
+
 def test_given_an_issuer_left_event_when_handled_then_the_remaining_owners_are_emailed(session, session_maker, smtpd):
     owner_id = uuid4()
     SqlUserRepository(session).save(User(id=owner_id, username="alice", email="alice@example.com", name="Alice"))
@@ -20,7 +30,7 @@ def test_given_an_issuer_left_event_when_handled_then_the_remaining_owners_are_e
         app_base_url="https://le-coffre.example.com",
     )
 
-    ServiceAccountIssuerLeftEventSubscriber(use_case).handle(
+    ServiceAccountIssuerLeftEventSubscriber(use_case, executor=_InlineExecutor()).handle(
         ServiceAccountIssuerLeftGroupEvent(
             group_id=uuid4(),
             group_name="Platform",
