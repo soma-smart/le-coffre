@@ -9,7 +9,7 @@ from password_management_context.application.gateways import (
     PasswordVaultAccessGateway,
 )
 from password_management_context.application.responses import ConsumedOneTimeLinkResponse
-from password_management_context.application.services import PasswordEventStorageService
+from password_management_context.application.services import PasswordEventStorageService, PasswordReadAccessService
 from password_management_context.domain.events import OneTimeLinkReadEvent
 from password_management_context.domain.exceptions import (
     OneTimeLinkAlreadyUsedError,
@@ -34,6 +34,7 @@ class ConsumeOneTimeLinkUseCase(TracedUseCase):
         password_vault_access_gateway: PasswordVaultAccessGateway,
         password_event_repository: PasswordEventRepository,
         time_gateway: TimeGateway,
+        password_read_access_service: PasswordReadAccessService,
     ):
         self.one_time_link_repository = one_time_link_repository
         self.password_repository = password_repository
@@ -41,6 +42,7 @@ class ConsumeOneTimeLinkUseCase(TracedUseCase):
         self.password_vault_access_gateway = password_vault_access_gateway
         self.password_event_repository = password_event_repository
         self.time_gateway = time_gateway
+        self.password_read_access_service = password_read_access_service
 
     def execute(self, command: ConsumeOneTimeLinkCommand) -> ConsumedOneTimeLinkResponse:
         token = OneTimeLinkToken(value=command.token)
@@ -59,6 +61,11 @@ class ConsumeOneTimeLinkUseCase(TracedUseCase):
             # unusable link rather than a missing password, so the anonymous
             # caller learns nothing about what exists on the other side.
             raise OneTimeLinkNotFoundError() from e
+
+        # The link reads on its issuer's behalf: once they can no longer read the
+        # password themselves, it must not either. Same answer as a deleted password.
+        if not self.password_read_access_service.can_read(link.created_by_principal_id, link.password_id, now):
+            raise OneTimeLinkNotFoundError()
 
         # Checked before consuming, not after: a locked vault is an operational
         # incident, and burning the recipient's only link over it would be

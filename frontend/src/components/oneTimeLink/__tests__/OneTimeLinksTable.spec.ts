@@ -43,14 +43,26 @@ function makeLink(overrides: Partial<AuditedOneTimeLink> = {}): AuditedOneTimeLi
   }
 }
 
-function mountTable(links: AuditedOneTimeLink[], showIssuer = false) {
+function mountTable(
+  links: AuditedOneTimeLink[],
+  showIssuer = false,
+  missingPasswordLabel?: string,
+) {
   return mount(OneTimeLinksTable, {
-    props: { links, loading: false, showIssuer },
+    props: { links, loading: false, showIssuer, missingPasswordLabel },
     global: { stubs: { ConfirmationModal: ConfirmationStub } },
   })
 }
 
 describe('OneTimeLinksTable', () => {
+  it('says a link was revoked because its password changed', () => {
+    const wrapper = mountTable([
+      makeLink({ revokedAt: new Date().toISOString(), revocationReason: 'secret_changed' }),
+    ])
+
+    expect(wrapper.text()).toContain(t('common.oneTimeLinkStatus.revokedSecretChanged'))
+  })
+
   it('renders a live link with its status and password', () => {
     const wrapper = mountTable([makeLink()])
 
@@ -63,6 +75,15 @@ describe('OneTimeLinksTable', () => {
     const wrapper = mountTable([makeLink({ passwordName: null })])
 
     expect(wrapper.text()).toContain(t('common.deletedPassword'))
+  })
+
+  it('lets the page name a missing password its own way', () => {
+    // On your own links the name is also hidden once you lose access, so
+    // "deleted" would not be true there.
+    const wrapper = mountTable([makeLink({ passwordName: null })], false, 'unavailable password')
+
+    expect(wrapper.text()).toContain('unavailable password')
+    expect(wrapper.text()).not.toContain(t('common.deletedPassword'))
   })
 
   it('offers revoke only for links that can still be redeemed', () => {

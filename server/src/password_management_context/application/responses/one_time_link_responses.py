@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
+from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
+
 
 @dataclass(frozen=True)
 class CreatedOneTimeLinkResponse:
@@ -33,6 +35,7 @@ class OneTimeLinkSummaryResponse:
     expires_at: datetime
     read_at: datetime | None
     revoked_at: datetime | None
+    revocation_reason: OneTimeLinkRevocationReason | None
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,7 @@ class OneTimeLinkAuditItemResponse:
     expires_at: datetime
     read_at: datetime | None
     revoked_at: datetime | None
+    revocation_reason: OneTimeLinkRevocationReason | None
 
 
 @dataclass(frozen=True)

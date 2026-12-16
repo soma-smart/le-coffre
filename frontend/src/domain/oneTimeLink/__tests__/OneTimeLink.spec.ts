@@ -3,6 +3,7 @@ import {
   buildOneTimeLinkUrl,
   isActive,
   readTokenFromFragment,
+  statusLabelOf,
   statusOf,
   type OneTimeLink,
 } from '../OneTimeLink'
@@ -43,6 +44,23 @@ describe('statusOf', () => {
   it('prefers read over expired, so the audit fact survives the passage of time', () => {
     const link = makeLink({ readAt: '2026-01-01T10:30:00Z', expiresAt: '2026-01-01T11:00:00Z' })
     expect(statusOf(link, NOW)).toBe('read')
+  })
+})
+
+describe('statusLabelOf', () => {
+  it('names why the system revoked a link', () => {
+    const revokedAt = '2026-01-01T11:30:00Z'
+    expect(statusLabelOf(makeLink({ revokedAt, revocationReason: 'secret_changed' }), NOW)).toBe(
+      'revokedSecretChanged',
+    )
+    expect(
+      statusLabelOf(makeLink({ revokedAt, revocationReason: 'creator_lost_access' }), NOW),
+    ).toBe('revokedCreatorLostAccess')
+  })
+
+  it('falls back to the plain status when nobody needs telling why', () => {
+    expect(statusLabelOf(makeLink({ revokedAt: '2026-01-01T11:30:00Z' }), NOW)).toBe('revoked')
+    expect(statusLabelOf(makeLink(), NOW)).toBe('active')
   })
 })
 

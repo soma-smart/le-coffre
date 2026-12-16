@@ -9,6 +9,7 @@ export interface UpdatePasswordCommand {
   folder?: string | null
   login?: string | null
   url?: string | null
+  keepOneTimeLinks?: boolean
 }
 
 /**
@@ -30,6 +31,7 @@ export class UpdatePasswordUseCase {
       folder: command.folder?.trim() || ROOT_FOLDER,
       login: command.login ?? null,
       url: command.url ?? null,
+      keepOneTimeLinks: command.keepOneTimeLinks ?? false,
     })
   }
 }

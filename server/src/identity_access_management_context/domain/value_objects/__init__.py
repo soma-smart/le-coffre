@@ -1,4 +1,5 @@
 from .access_token import AccessToken
+from .email_address import EmailAddress
 from .pairing_user_code import PairingUserCode
 from .password_credential import PasswordCredential
 from .pkce_challenge import S256, PkceChallenge, PkceVerifier
@@ -9,6 +10,7 @@ from .token_credential import TokenCredential
 
 __all__ = [
     "AccessToken",
+    "EmailAddress",
     "PasswordCredential",
     "RawPassword",
     "MIN_PASSWORD_LENGTH",

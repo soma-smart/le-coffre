@@ -9,7 +9,7 @@ from password_management_context.application.commands import (
     ListOneTimeLinksCommand,
     RevokeOneTimeLinkCommand,
 )
-from password_management_context.application.services import PasswordOwnershipService
+from password_management_context.application.services import PasswordOwnershipService, PasswordReadAccessService
 from password_management_context.application.use_cases import (
     ConsumeOneTimeLinkUseCase,
     CreateOneTimeLinkUseCase,
@@ -33,7 +33,11 @@ from password_management_context.domain.exceptions import (
     PasswordNotFoundError,
     TooManyActiveOneTimeLinksError,
 )
-from password_management_context.domain.value_objects import OneTimeLinkToken
+from password_management_context.domain.value_objects import (
+    OneTimeLinkRevocationReason,
+    OneTimeLinkToken,
+    PasswordPermission,
+)
 from tests.shared_kernel.fakes import FakeTimeGateway
 
 from ..fakes import (
@@ -51,6 +55,7 @@ T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 OWNER_ID = UUID("00000000-0000-0000-0000-0000000000a1")
 OUTSIDER_ID = UUID("00000000-0000-0000-0000-0000000000a2")
 GROUP_ID = UUID("00000000-0000-0000-0000-0000000000b1")
+OTHER_GROUP_ID = UUID("00000000-0000-0000-0000-0000000000b2")
 PASSWORD_ID = UUID("00000000-0000-0000-0000-0000000000c1")
 
 
@@ -102,6 +107,7 @@ def consume_use_case(
     password_vault_access_gateway: FakePasswordVaultAccessGateway,
     password_event_repository: FakePasswordEventRepository,
     time_gateway: FakeTimeGateway,
+    password_read_access_service: PasswordReadAccessService,
 ):
     return ConsumeOneTimeLinkUseCase(
         one_time_link_repository,
@@ -110,6 +116,7 @@ def consume_use_case(
         password_vault_access_gateway,
         password_event_repository,
         time_gateway,
+        password_read_access_service,
     )
 
 
@@ -336,6 +343,75 @@ def test_given_a_deleted_password_when_consuming_should_report_an_unusable_link(
         consume_use_case.execute(ConsumeOneTimeLinkCommand(token=token))
 
 
+def _remove_owner_from_group(group_access_gateway: FakeGroupAccessGateway) -> None:
+    group_access_gateway._group_owners[GROUP_ID].discard(OWNER_ID)
+
+
+def test_given_a_creator_who_left_the_group_when_consuming_should_report_an_unusable_link(
+    create_use_case: CreateOneTimeLinkUseCase,
+    consume_use_case: ConsumeOneTimeLinkUseCase,
+    group_access_gateway: FakeGroupAccessGateway,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    owned_password: Password,
+):
+    token = _issue_link(create_use_case)
+    _remove_owner_from_group(group_access_gateway)
+
+    with pytest.raises(OneTimeLinkNotFoundError):
+        consume_use_case.execute(ConsumeOneTimeLinkCommand(token=token))
+
+    link = one_time_link_repository.get_by_token_hash(OneTimeLinkToken(value=token).hashed())
+    assert link is not None
+    assert not link.is_consumed()
+
+
+def test_given_a_creator_demoted_to_member_when_consuming_should_return_the_secret(
+    create_use_case: CreateOneTimeLinkUseCase,
+    consume_use_case: ConsumeOneTimeLinkUseCase,
+    group_access_gateway: FakeGroupAccessGateway,
+    owned_password: Password,
+):
+    """A plain member still reads the secret, so their link reveals nothing new."""
+    token = _issue_link(create_use_case)
+    _remove_owner_from_group(group_access_gateway)
+    group_access_gateway.add_group_member(GROUP_ID, OWNER_ID)
+
+    assert consume_use_case.execute(ConsumeOneTimeLinkCommand(token=token)).password == "s3cret-value"
+
+
+def test_given_a_creator_still_reading_through_a_share_when_consuming_should_return_the_secret(
+    create_use_case: CreateOneTimeLinkUseCase,
+    consume_use_case: ConsumeOneTimeLinkUseCase,
+    group_access_gateway: FakeGroupAccessGateway,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    owned_password: Password,
+):
+    token = _issue_link(create_use_case)
+    _remove_owner_from_group(group_access_gateway)
+    password_permissions_repository.grant_access(OTHER_GROUP_ID, PASSWORD_ID, PasswordPermission.READ)
+    group_access_gateway.add_group_member(OTHER_GROUP_ID, OWNER_ID)
+
+    assert consume_use_case.execute(ConsumeOneTimeLinkCommand(token=token)).password == "s3cret-value"
+
+
+def test_given_a_creator_whose_share_expired_when_consuming_should_report_an_unusable_link(
+    create_use_case: CreateOneTimeLinkUseCase,
+    consume_use_case: ConsumeOneTimeLinkUseCase,
+    group_access_gateway: FakeGroupAccessGateway,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    owned_password: Password,
+):
+    token = _issue_link(create_use_case)
+    _remove_owner_from_group(group_access_gateway)
+    password_permissions_repository.grant_access(
+        OTHER_GROUP_ID, PASSWORD_ID, PasswordPermission.READ, expires_at=T0 - timedelta(seconds=1)
+    )
+    group_access_gateway.add_group_member(OTHER_GROUP_ID, OWNER_ID)
+
+    with pytest.raises(OneTimeLinkNotFoundError):
+        consume_use_case.execute(ConsumeOneTimeLinkCommand(token=token))
+
+
 def test_given_consumption_when_succeeding_should_record_a_read_event_attributed_to_the_creator(
     create_use_case: CreateOneTimeLinkUseCase,
     consume_use_case: ConsumeOneTimeLinkUseCase,
@@ -460,6 +536,22 @@ def test_given_a_consumed_link_when_listing_should_expose_when_it_was_read(
         ListOneTimeLinksCommand(password_id=PASSWORD_ID, requesting_principal_id=OWNER_ID, include_inactive=True)
     )
     assert with_history.links[0].read_at == T0
+
+
+def test_given_a_link_revoked_by_a_secret_change_when_listing_should_say_why(
+    create_use_case: CreateOneTimeLinkUseCase,
+    list_use_case: ListOneTimeLinksUseCase,
+    one_time_link_repository: FakeOneTimeLinkRepository,
+    owned_password: Password,
+):
+    _issue_link(create_use_case)
+    one_time_link_repository.revoke_active_for_password(PASSWORD_ID, T0, OneTimeLinkRevocationReason.SECRET_CHANGED)
+
+    result = list_use_case.execute(
+        ListOneTimeLinksCommand(password_id=PASSWORD_ID, requesting_principal_id=OWNER_ID, include_inactive=True)
+    )
+
+    assert result.links[0].revocation_reason == "secret_changed"
 
 
 def test_given_many_links_when_listing_should_cap_the_page_but_report_the_true_total(

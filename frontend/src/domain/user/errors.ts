@@ -64,3 +64,14 @@ export class IncorrectOldPasswordError extends UserDomainError {
     this.name = 'IncorrectOldPasswordError'
   }
 }
+
+/**
+ * The current password was tried too often from here. The server names the
+ * wait in seconds, which the profile page shows.
+ */
+export class TooManyPasswordAttemptsError extends UserDomainError {
+  constructor(public readonly retryAfterSeconds: number) {
+    super('Too many attempts at the current password')
+    this.name = 'TooManyPasswordAttemptsError'
+  }
+}

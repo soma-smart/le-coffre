@@ -10,4 +10,6 @@ class SearchUsersUseCase(TracedUseCase):
 
     def execute(self, command: SearchUsersCommand) -> list[SearchUserResponse]:
         users = self.user_repository.search(command.query)
-        return [SearchUserResponse(id=user.id, username=user.username, name=user.name) for user in users]
+        return [
+            SearchUserResponse(id=user.id, username=user.username, name=user.name, email=user.email) for user in users
+        ]

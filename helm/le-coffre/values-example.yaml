@@ -126,7 +126,7 @@ config:
     # Per-IP bucket for unauthenticated callers (pre-login traffic).
     unauthMaxRequests: 30
     # Per-IP volume floor applied ONLY to /api/auth/login. Not a brute-force
-    # defense — that lives in the per-email lockout gateway below.
+    # defense, which lives in the login lockout gateway below.
     authMaxRequests: 100
     # Comma-separated TCP peer IPs or CIDR ranges whose X-Forwarded-For header
     # is trusted. Narrow this to the ingress controller's pod IP range: a peer
@@ -136,14 +136,20 @@ config:
     # Number of trusted proxy hops between the client and the backend.
     trustedProxyHops: 1
 
-  # Login lockout — per-email failure counter. Gates /api/auth/login before
-  # password verification runs, so the locked-response latency matches any
-  # other 401 (timing-enumeration protection).
+  # Login lockout. Gates /api/auth/login, and the current-password check of a
+  # password change, before password verification runs, so a refused attempt
+  # answers as fast as any other 401 (timing-enumeration protection).
   loginLockout:
-    # Consecutive failed logins before the account is locked.
+    # Failed attempts on one email from one client address before that address
+    # is locked out for it. Other addresses keep access to the account.
     maxFailedAttempts: 5
-    # Duration in seconds the account stays locked.
+    # Duration in seconds of that lock, and the longest wait of the slowdown.
     lockoutSeconds: 300
+    # Failed attempts on one email across all addresses before each further
+    # attempt must wait, twice as long each time from 1 s. The account holder
+    # is emailed once when it starts. An address that signed in to the account
+    # in the last 30 days is spared it. 0 disables.
+    emailSlowdownThreshold: 20
 
   # Service accounts.
   serviceAccounts:

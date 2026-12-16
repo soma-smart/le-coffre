@@ -9,6 +9,7 @@ from password_management_context.domain.exceptions import (
 )
 from password_management_context.domain.value_objects import (
     OneTimeLinkLifetime,
+    OneTimeLinkRevocationReason,
     OneTimeLinkToken,
 )
 
@@ -36,6 +37,7 @@ class OneTimeLink:
     expires_at: datetime
     read_at: datetime | None = None
     revoked_at: datetime | None = None
+    revocation_reason: OneTimeLinkRevocationReason | None = None
 
     @classmethod
     def create(
@@ -78,5 +80,6 @@ class OneTimeLink:
     def mark_read(self, now: datetime) -> None:
         self.read_at = now
 
-    def mark_revoked(self, now: datetime) -> None:
+    def mark_revoked(self, now: datetime, reason: OneTimeLinkRevocationReason | None = None) -> None:
         self.revoked_at = now
+        self.revocation_reason = reason

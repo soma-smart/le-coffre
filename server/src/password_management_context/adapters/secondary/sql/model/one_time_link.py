@@ -21,3 +21,6 @@ class OneTimeLinkTable(SQLModel, table=True):
     expires_at: datetime = Field(sa_type=DateTime, nullable=False, index=True)
     read_at: datetime | None = Field(sa_type=DateTime, default=None, description="When the link was consumed")
     revoked_at: datetime | None = Field(sa_type=DateTime, default=None, description="When the owner revoked the link")
+    revocation_reason: str | None = Field(
+        default=None, max_length=32, description="Set when the system revoked the link on its own, else NULL"
+    )

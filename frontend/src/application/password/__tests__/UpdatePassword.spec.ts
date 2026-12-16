@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { UpdatePasswordUseCase } from '@/application/password/UpdatePassword'
 import { InMemoryPasswordRepository } from '@/infrastructure/in_memory/InMemoryPasswordRepository'
 import { ROOT_FOLDER } from '@/domain/password/Password'
@@ -39,6 +39,19 @@ describe('UpdatePasswordUseCase', () => {
 
     const [stored] = await repo.list()
     expect(stored.folder).toBe(expected)
+  })
+
+  it('asks the repository to keep one-time links only when told to', async () => {
+    const repo = new InMemoryPasswordRepository().useIdGenerator(() => 'pwd-1')
+    await repo.create({ name: 'Old', password: 'x', groupId: 'g' })
+    const update = vi.spyOn(repo, 'update')
+    const useCase = new UpdatePasswordUseCase(repo)
+
+    await useCase.execute({ id: 'pwd-1', name: 'Old', password: 'y' })
+    await useCase.execute({ id: 'pwd-1', name: 'Old', password: 'z', keepOneTimeLinks: true })
+
+    expect(update.mock.calls[0][0].keepOneTimeLinks).toBe(false)
+    expect(update.mock.calls[1][0].keepOneTimeLinks).toBe(true)
   })
 
   it('keeps the existing secret when no password is supplied', async () => {

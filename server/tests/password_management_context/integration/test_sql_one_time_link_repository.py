@@ -8,6 +8,7 @@ from password_management_context.adapters.secondary.sql import SqlOneTimeLinkRep
 from password_management_context.domain.entities import OneTimeLink
 from password_management_context.domain.value_objects import (
     OneTimeLinkLifetime,
+    OneTimeLinkRevocationReason,
     OneTimeLinkToken,
 )
 
@@ -379,6 +380,18 @@ def test_listing_for_creator_is_scoped_to_that_user(
     assert sql_one_time_link_repository.count_for_creator(CREATOR_ID, T0, include_inactive=False) == 1
 
 
+def test_listing_for_creator_without_a_limit_returns_every_link(
+    sql_one_time_link_repository: SqlOneTimeLinkRepository,
+):
+    links = [_build_link() for _ in range(3)]
+    for link in links:
+        sql_one_time_link_repository.add(link)
+
+    listed = sql_one_time_link_repository.list_for_creator(CREATOR_ID, T0, include_inactive=False, limit=None)
+
+    assert {link.id for link in listed} == {link.id for link in links}
+
+
 def test_bulk_revoke_spares_read_links_and_other_users(
     sql_one_time_link_repository: SqlOneTimeLinkRepository,
     session,
@@ -401,3 +414,73 @@ def test_bulk_revoke_spares_read_links_and_other_users(
     assert sql_one_time_link_repository.get_by_id(read.id).read_at is not None  # type: ignore[union-attr]
     assert not sql_one_time_link_repository.get_by_id(read.id).is_revoked()  # type: ignore[union-attr]
     assert not sql_one_time_link_repository.get_by_id(theirs.id).is_revoked()  # type: ignore[union-attr]
+
+
+def test_revoking_a_passwords_active_links_spares_read_expired_and_other_passwords_links(
+    sql_one_time_link_repository: SqlOneTimeLinkRepository,
+):
+    live = _build_link()
+    read = _build_link()
+    expired = _build_link(now=T0 - timedelta(days=30))
+    other = _build_link(password_id=uuid4())
+    for link in (live, read, expired, other):
+        sql_one_time_link_repository.add(link)
+    sql_one_time_link_repository.consume(read.id, T0 + timedelta(minutes=1))
+
+    revoked = sql_one_time_link_repository.revoke_active_for_password(PASSWORD_ID, T0 + timedelta(minutes=5))
+
+    assert revoked == 1
+    assert sql_one_time_link_repository.get_by_id(live.id).is_revoked()  # type: ignore[union-attr]
+    assert sql_one_time_link_repository.get_by_id(read.id).read_at is not None  # type: ignore[union-attr]
+    assert not sql_one_time_link_repository.get_by_id(read.id).is_revoked()  # type: ignore[union-attr]
+    assert not sql_one_time_link_repository.get_by_id(expired.id).is_revoked()  # type: ignore[union-attr]
+    assert not sql_one_time_link_repository.get_by_id(other.id).is_revoked()  # type: ignore[union-attr]
+
+
+def test_revoking_on_a_secret_change_stores_the_reason_and_a_plain_revoke_leaves_it_empty(
+    sql_one_time_link_repository: SqlOneTimeLinkRepository,
+):
+    by_secret_change = _build_link()
+    by_hand = _build_link(password_id=uuid4())
+    for link in (by_secret_change, by_hand):
+        sql_one_time_link_repository.add(link)
+    later = T0 + timedelta(minutes=5)
+
+    sql_one_time_link_repository.revoke_active_for_password(
+        PASSWORD_ID, later, OneTimeLinkRevocationReason.SECRET_CHANGED
+    )
+    sql_one_time_link_repository.revoke(by_hand.id, later)
+
+    def reason(link):
+        return sql_one_time_link_repository.get_by_id(link.id).revocation_reason  # type: ignore[union-attr]
+
+    assert reason(by_secret_change) == OneTimeLinkRevocationReason.SECRET_CHANGED
+    assert reason(by_hand) is None
+
+
+def test_revoking_a_creators_links_on_some_passwords_is_one_targeted_write(
+    sql_one_time_link_repository: SqlOneTimeLinkRepository,
+):
+    lost_password = uuid4()
+    kept_password = uuid4()
+    lost = _build_link(password_id=lost_password)
+    lost_but_read = _build_link(password_id=lost_password)
+    still_readable = _build_link(password_id=kept_password)
+    someone_elses = _build_link(password_id=lost_password)
+    someone_elses.created_by_principal_id = uuid4()
+    for link in (lost, lost_but_read, still_readable, someone_elses):
+        sql_one_time_link_repository.add(link)
+    sql_one_time_link_repository.consume(lost_but_read.id, T0 + timedelta(minutes=1))
+
+    revoked = sql_one_time_link_repository.revoke_active_for_creator_on_passwords(
+        CREATOR_ID, [lost_password], T0 + timedelta(minutes=5), OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS
+    )
+
+    def stored(link):
+        return sql_one_time_link_repository.get_by_id(link.id)
+
+    assert revoked == 1
+    assert stored(lost).revocation_reason == OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS  # type: ignore[union-attr]
+    assert not stored(lost_but_read).is_revoked()  # type: ignore[union-attr]
+    assert not stored(still_readable).is_revoked()  # type: ignore[union-attr]
+    assert not stored(someone_elses).is_revoked()  # type: ignore[union-attr]

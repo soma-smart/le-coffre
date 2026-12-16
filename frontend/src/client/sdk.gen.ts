@@ -510,6 +510,8 @@ export const getPasswordPasswordsPasswordIdGet = <ThrowOnError extends boolean =
  * - **folder**: Optional folder to organize the password
  * - **login**: Optional login/username associated with the password entry
  * - **url**: Optional URL associated with the password entry
+ * - **keep_one_time_links**: When the password changes, leave its active one-time links
+ * usable (they will reveal the new value) instead of revoking them
  * - **Authentication**: Requires authentication via access_token cookie
  */
 export const updatePasswordPasswordsPasswordIdPut = <ThrowOnError extends boolean = false>(options: Options<UpdatePasswordPasswordsPasswordIdPutData, ThrowOnError>): RequestResult<UpdatePasswordPasswordsPasswordIdPutResponses, UpdatePasswordPasswordsPasswordIdPutErrors, ThrowOnError> => (options.client ?? client).put<UpdatePasswordPasswordsPasswordIdPutResponses, UpdatePasswordPasswordsPasswordIdPutErrors, ThrowOnError>({
@@ -659,7 +661,9 @@ export const getUserMeUsersMeGet = <ThrowOnError extends boolean = false>(option
  * Returns status code 204 (No Content) on successful password update.
  *
  * Raises:
- * - 401: If old password is incorrect
+ * - 400: If old password is incorrect. Not 401: the session is valid, and a 401 would
+ * make the client refresh it and send the same guess again
+ * - 429: Too many attempts at the current password; Retry-After gives the wait in seconds
  * - 404: If user not found
  */
 export const updateUserPasswordUsersMePasswordPut = <ThrowOnError extends boolean = false>(options: Options<UpdateUserPasswordUsersMePasswordPutData, ThrowOnError>): RequestResult<UpdateUserPasswordUsersMePasswordPutResponses, UpdateUserPasswordUsersMePasswordPutErrors, ThrowOnError> => (options.client ?? client).put<UpdateUserPasswordUsersMePasswordPutResponses, UpdateUserPasswordUsersMePasswordPutErrors, ThrowOnError>({
@@ -680,6 +684,9 @@ export const updateUserPasswordUsersMePasswordPut = <ThrowOnError extends boolea
  * Search users by id, name or username
  *
  * Search users whose id, name or username contains the given term.
+ *
+ * Each result carries the user's email: names are not unique, the email tells
+ * two namesakes apart.
  *
  * - **q**: Search term, at least 3 characters
  *
@@ -702,7 +709,9 @@ export const searchUsersUsersSearchGet = <ThrowOnError extends boolean = false>(
  *
  * - **Authentication**: Requires authentication via access_token cookie
  *
- * Returns status code 204 (No Content) on successful deletion.
+ * Returns status code 204 (No Content) on successful deletion, or 409 when the user
+ * is the only owner of groups still in use: make someone else an owner of these
+ * groups first. Groups that are not in use are deleted along with their last owner.
  */
 export const deleteUserUsersUserIdDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteUserUsersUserIdDeleteData, ThrowOnError>): RequestResult<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError>({
     security: [{

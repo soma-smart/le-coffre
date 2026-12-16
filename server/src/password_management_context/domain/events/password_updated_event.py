@@ -14,6 +14,7 @@ class PasswordUpdatedEventData(TypedDict):
     has_folder_changed: bool
     has_login_changed: bool
     has_url_changed: bool
+    one_time_links_kept: bool
 
 
 @dataclass
@@ -26,6 +27,7 @@ class PasswordUpdatedEvent(BasePasswordEvent):
     has_folder_changed: bool
     has_login_changed: bool
     has_url_changed: bool
+    one_time_links_kept: bool = False
 
     def get_actor_principal_id(self) -> UUID:
         return self.updated_by_principal_id
@@ -38,4 +40,5 @@ class PasswordUpdatedEvent(BasePasswordEvent):
             "has_folder_changed": self.has_folder_changed,
             "has_login_changed": self.has_login_changed,
             "has_url_changed": self.has_url_changed,
+            "one_time_links_kept": self.one_time_links_kept,
         }

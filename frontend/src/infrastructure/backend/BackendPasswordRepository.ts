@@ -83,6 +83,7 @@ export class BackendPasswordRepository implements PasswordRepository {
         folder: input.folder ?? null,
         login: input.login ?? null,
         url: input.url ?? null,
+        keep_one_time_links: input.keepOneTimeLinks ?? false,
       },
     })
     this.throwIfError(response.error, response.response?.status, input.id)

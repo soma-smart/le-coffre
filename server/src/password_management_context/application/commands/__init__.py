@@ -19,6 +19,7 @@ from .one_time_link_audit_commands import (
     ListOneTimeLinksForAdminCommand,
     RevokeAllOneTimeLinksForUserCommand,
     RevokeOneTimeLinkForAdminCommand,
+    RevokeUnreadableOneTimeLinksForCreatorCommand,
 )
 from .revoke_one_time_link_command import RevokeOneTimeLinkCommand
 from .share_resource_command import ShareResourceCommand
@@ -50,5 +51,6 @@ __all__ = [
     "ListOneTimeLinksForAdminCommand",
     "RevokeOneTimeLinkForAdminCommand",
     "RevokeAllOneTimeLinksForUserCommand",
+    "RevokeUnreadableOneTimeLinksForCreatorCommand",
     "ListMyOneTimeLinksCommand",
 ]
