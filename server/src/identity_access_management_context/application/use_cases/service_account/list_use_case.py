@@ -7,6 +7,7 @@ from identity_access_management_context.application.gateways import (
     GroupMemberRepository,
     GroupRepository,
     ServiceAccountEventRepository,
+    ServiceAccountLifecycleFacts,
     ServiceAccountRepository,
     UserRepository,
 )
@@ -15,6 +16,7 @@ from identity_access_management_context.application.responses import (
     ServiceAccountSummaryResponse,
 )
 from identity_access_management_context.application.services import ServiceAccountPermissionService
+from identity_access_management_context.domain.entities import ServiceAccount
 from identity_access_management_context.domain.events import ServiceAccountsListedEvent
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.domain.services import AdminPermissionChecker
@@ -91,7 +93,7 @@ class ListServiceAccountsUseCase(
         }
         current_memberships = self._group_member_repository.memberships_among(issuer_pairs)
 
-        def issued_by_former_member(account, fact) -> bool:
+        def issued_by_former_member(account: ServiceAccount, fact: ServiceAccountLifecycleFacts) -> bool:
             if not account.is_active or fact.token_issued_by_principal_id is None:
                 return False
             return (account.group_id, fact.token_issued_by_principal_id) not in current_memberships
