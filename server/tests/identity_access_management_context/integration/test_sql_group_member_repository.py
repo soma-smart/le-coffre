@@ -444,5 +444,35 @@ def test_given_group_and_principal_pairs_when_filtering_memberships_then_only_cu
     assert current == {(group_a, owner), (group_a, member)}
 
 
+def test_given_pairs_when_filtering_memberships_then_only_those_rows_are_read(sql_group_member_repository, session):
+    group_a, group_b = uuid4(), uuid4()
+    alice, bob = uuid4(), uuid4()
+    for group_id in (group_a, group_b):
+        for principal_id in (alice, bob):
+            sql_group_member_repository.add_member(group_id, principal_id, is_owner=False)
+    rows_read = []
+    execute = session.exec
+
+    def _counting(statement, *args, **kwargs):
+        rows = execute(statement, *args, **kwargs).all()
+        rows_read.extend(rows)
+        return _Rows(rows)
+
+    session.exec = _counting
+
+    current = sql_group_member_repository.memberships_among([(group_a, alice), (group_b, bob)])
+
+    assert current == {(group_a, alice), (group_b, bob)}
+    assert len(rows_read) == 2
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
 def test_given_no_pairs_when_filtering_memberships_then_nothing_comes_back(sql_group_member_repository):
     assert sql_group_member_repository.memberships_among([]) == set()

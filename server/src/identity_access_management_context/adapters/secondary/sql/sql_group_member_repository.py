@@ -1,6 +1,7 @@
 from collections.abc import Collection
 from uuid import UUID
 
+from sqlalchemy import tuple_
 from sqlmodel import Session, delete, select, update
 
 from identity_access_management_context.application.gateways import (
@@ -110,15 +111,13 @@ class SqlGroupMemberRepository(SQLBaseRepository, GroupMemberRepository):
         ]
 
     def memberships_among(self, pairs: Collection[tuple[UUID, UUID]]) -> set[tuple[UUID, UUID]]:
-        """One query for every pair; the cross product it may return is narrowed to the pairs asked."""
+        """One query for every pair, matched as pairs: only the memberships asked about are read."""
         if not pairs:
             return set()
-        wanted = set(pairs)
         statement = select(GroupMemberTable.group_id, GroupMemberTable.principal_id).where(
-            GroupMemberTable.group_id.in_({group_id for group_id, _ in wanted}),  # type: ignore[attr-defined]
-            GroupMemberTable.principal_id.in_({principal_id for _, principal_id in wanted}),  # type: ignore[attr-defined]
+            tuple_(GroupMemberTable.group_id, GroupMemberTable.principal_id).in_(set(pairs))  # type: ignore[arg-type]
         )
-        return {(group_id, principal_id) for group_id, principal_id in self._session.exec(statement).all()} & wanted
+        return {(group_id, principal_id) for group_id, principal_id in self._session.exec(statement).all()}
 
     def get_group_ids_owned_by(self, principal_id: UUID) -> list[UUID]:
         """Return the ids of every group this user owns."""
