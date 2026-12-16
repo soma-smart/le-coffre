@@ -94,3 +94,11 @@ class PasswordPermissionsRepository(Protocol):
     def revoke_all_access_for_owner_group(self, group_id: UUID) -> None:
         """Revoke all access (permissions and ownerships) for all passwords owned by a group"""
         ...
+
+    def list_password_ids_owned_by(self, group_id: UUID) -> list[UUID]:
+        """The passwords this group owns"""
+        ...
+
+    def revoke_all_access_held_by_group(self, group_id: UUID) -> None:
+        """Remove every share this group received on other groups' passwords"""
+        ...

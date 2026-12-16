@@ -129,3 +129,11 @@ class FakePasswordPermissionsRepository:
         # Revoke all access for each password owned by this group
         for password_id in password_ids_owned:
             self.revoke_all_access_for_password(password_id)
+
+    def list_password_ids_owned_by(self, group_id: UUID) -> list[UUID]:
+        return [password_id for owner_id, password_id in self._ownerships if owner_id == group_id]
+
+    def revoke_all_access_held_by_group(self, group_id: UUID) -> None:
+        for key in [key for key in self._permissions if key[0] == group_id]:
+            del self._permissions[key]
+            self._expirations.pop(key, None)

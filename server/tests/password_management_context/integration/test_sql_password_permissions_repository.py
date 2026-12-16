@@ -272,6 +272,35 @@ def test_should_do_nothing_when_revoking_for_owner_group_with_no_passwords(
     sql_password_permissions_repository.revoke_all_access_for_owner_group(group_id)
 
 
+# Method: list_password_ids_owned_by
+def test_should_list_only_the_passwords_a_group_owns(sql_password_permissions_repository):
+    group_id, other_group_id = uuid4(), uuid4()
+    owned, shared_with_it, foreign = uuid4(), uuid4(), uuid4()
+    sql_password_permissions_repository.set_owner(group_id, owned)
+    sql_password_permissions_repository.set_owner(other_group_id, shared_with_it)
+    sql_password_permissions_repository.set_owner(other_group_id, foreign)
+    sql_password_permissions_repository.grant_access(group_id, shared_with_it, PasswordPermission.READ)
+
+    assert sql_password_permissions_repository.list_password_ids_owned_by(group_id) == [owned]
+
+
+# Method: revoke_all_access_held_by_group
+def test_should_remove_the_shares_a_group_received_and_nothing_else(sql_password_permissions_repository):
+    group_id, other_group_id = uuid4(), uuid4()
+    own_password, received, kept = uuid4(), uuid4(), uuid4()
+    sql_password_permissions_repository.set_owner(group_id, own_password)
+    sql_password_permissions_repository.set_owner(other_group_id, received)
+    sql_password_permissions_repository.set_owner(other_group_id, kept)
+    sql_password_permissions_repository.grant_access(group_id, received, PasswordPermission.READ)
+    sql_password_permissions_repository.grant_access(uuid4(), kept, PasswordPermission.READ)
+
+    sql_password_permissions_repository.revoke_all_access_held_by_group(group_id)
+
+    assert group_id not in sql_password_permissions_repository.list_all_permissions_for(received)
+    assert sql_password_permissions_repository.is_owner(group_id, own_password)
+    assert len(sql_password_permissions_repository.list_all_permissions_for(kept)) == 2
+
+
 # Method: list_all_permissions_for_bulk
 def test_should_return_empty_dict_when_called_with_empty_list(
     sql_password_permissions_repository,
