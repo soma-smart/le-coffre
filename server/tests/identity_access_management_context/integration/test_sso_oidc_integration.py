@@ -358,3 +358,56 @@ async def test_multiple_users_authentication(oidc_server, sso_gateway):
 
     # Verify they're different users
     assert sso_user1.email != sso_user2.email
+
+
+async def _configured(sso_gateway: OAuth2SsoGateway, oidc_server) -> SsoConfiguration:
+    discovery = await sso_gateway.validate_discovery(
+        client_id=oidc_server["client_id"],
+        client_secret=oidc_server["client_secret"],
+        discovery_url=oidc_server["discovery_url"],
+    )
+    return SsoConfiguration(
+        client_id=oidc_server["client_id"],
+        client_secret=f"encrypted({oidc_server['client_secret']})",
+        discovery_url=oidc_server["discovery_url"],
+        authorization_endpoint=discovery.authorization_endpoint,
+        token_endpoint=discovery.token_endpoint,
+        userinfo_endpoint=discovery.userinfo_endpoint,
+        jwks_uri=discovery.jwks_uri,
+        updated_at=datetime.fromtimestamp(0),
+        client_secret_decrypted=oidc_server["client_secret"],
+    )
+
+
+async def _log_in(sso_gateway: OAuth2SsoGateway, oidc_server, claims: dict):
+    sub = f"user-{len(claims)}-{claims.get('email_verified')}@example.com"
+    put = httpx.put(f"{oidc_server['issuer_url']}/users/{quote(sub)}", json={"email": sub, "name": "U", **claims})
+    assert put.status_code == 204, put.text
+    config = await _configured(sso_gateway, oidc_server)
+    authorized = httpx.post(await sso_gateway.get_authorize_url(config), data={"sub": sub}, follow_redirects=False)
+    code = parse_qs(urlparse(authorized.headers["location"]).query)["code"][0]
+    return await sso_gateway.validate_callback(config, code)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("claims", "expected"), [({"email_verified": True}, True), ({"email_verified": False}, False), ({}, None)]
+)
+async def test_the_provider_s_email_verification_is_read_from_its_user_info(sso_gateway, oidc_server, claims, expected):
+    assert (await _log_in(sso_gateway, oidc_server, claims)).email_verified is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(True, True), ("true", True), ("TRUE", True), (False, False), ("false", False), ("yes", False), (None, None)],
+)
+def test_a_provider_sending_the_verification_as_text_is_understood(value, expected):
+    user_info = {} if value is None else {"email_verified": value}
+
+    assert OAuth2SsoGateway._extract_email_verified(user_info) is expected
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_does_not_list_the_claim_does_not_publish_it(sso_gateway, oidc_server):
+    """The mock's discovery document has no claims_supported, as Entra ID lists no email_verified."""
+    assert await sso_gateway.publishes_email_verified(await _configured(sso_gateway, oidc_server)) is False
