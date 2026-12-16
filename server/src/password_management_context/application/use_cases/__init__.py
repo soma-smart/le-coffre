@@ -5,9 +5,6 @@ from .access.unshare_access_use_case import UnshareAccessUseCase
 from .access.update_share_expiration_use_case import UpdateShareExpirationUseCase
 from .create_password_use_case import CreatePasswordUseCase
 from .delete_password_use_case import DeletePasswordUseCase
-from .delete_passwords_for_deleted_user_use_case import (
-    DeletePasswordsForDeletedUserUseCase,
-)
 from .get_password_statistic_for_admin_use_case import GetPasswordStatisticForAdminUseCase
 from .get_password_use_case import GetPasswordUseCase
 from .is_group_used_use_case import IsGroupUsedUseCase
@@ -25,6 +22,7 @@ from .one_time_link.revoke_one_time_link_use_case import RevokeOneTimeLinkUseCas
 from .one_time_link.revoke_unreadable_one_time_links_for_creator_use_case import (
     RevokeUnreadableOneTimeLinksForCreatorUseCase,
 )
+from .purge_group_passwords_use_case import PurgeGroupPasswordsUseCase
 from .update_password_use_case import UpdatePasswordUseCase
 
 __all__ = [
@@ -34,7 +32,6 @@ __all__ = [
     "ListPasswordEventsUseCase",
     "ListPasswordEventsByActorUseCase",
     "DeletePasswordUseCase",
-    "DeletePasswordsForDeletedUserUseCase",
     "UpdatePasswordUseCase",
     "CheckAccessUseCase",
     "ShareAccessUseCase",
@@ -42,6 +39,7 @@ __all__ = [
     "UpdateShareExpirationUseCase",
     "ListAccessUseCase",
     "IsGroupUsedUseCase",
+    "PurgeGroupPasswordsUseCase",
     "GetPasswordStatisticForAdminUseCase",
     "CreateOneTimeLinkUseCase",
     "ConsumeOneTimeLinkUseCase",
