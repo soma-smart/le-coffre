@@ -72,7 +72,10 @@ class SqlServiceAccountEventRepository(SQLBaseRepository, ServiceAccountEventRep
                 IamEventTable.occurred_on,
                 IamEventTable.actor_principal_id,
                 func.row_number()
-                .over(partition_by=account_id_column, order_by=IamEventTable.occurred_on.desc())
+                .over(
+                    partition_by=account_id_column,
+                    order_by=(IamEventTable.occurred_on.desc(), IamEventTable.event_id.desc()),
+                )
                 .label("recency"),
             )
             .where(IamEventTable.event_type == _TOKEN_ROTATED_EVENT_TYPE, is_wanted)
