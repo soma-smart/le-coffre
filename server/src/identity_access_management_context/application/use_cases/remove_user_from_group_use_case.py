@@ -80,10 +80,6 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
         self._record_removal(command, group)
 
     def _record_removal(self, command: RemoveUserFromGroupCommand, group: Group) -> None:
-        user = self.user_repository.get_by_id(command.user_id)
-        if user is not None:
-            self._service_account_departure_notice_service.notify_departure(user.id, user.name, [group])
-
         event = UserRemovedFromGroupEvent(
             group_id=command.group_id,
             user_id=command.user_id,
@@ -97,7 +93,17 @@ class RemoveUserFromGroupUseCase(TracedUseCase):
             actor_principal_id=command.requester_id,
             event_data={"group_id": str(command.group_id), "user_id": str(command.user_id)},
         )
+        self._notify_owners_of_tokens_issued_by_the_leaver(command.user_id, group)
         self._revoke_links_the_leaver_can_no_longer_read(command.user_id)
+
+    def _notify_owners_of_tokens_issued_by_the_leaver(self, user_id: UUID, group: Group) -> None:
+        # The removal is committed by now: a failed notice must neither turn it into an error nor skip what follows.
+        try:
+            user = self.user_repository.get_by_id(user_id)
+            if user is not None:
+                self._service_account_departure_notice_service.notify_departure(user.id, user.name, [group])
+        except Exception:
+            logger.exception("Could not notify owners after a group departure", extra={"user_id": str(user_id)})
 
     def _revoke_links_the_leaver_can_no_longer_read(self, user_id: UUID) -> None:
         # Opening such a link is already refused; revoking only updates the

@@ -143,7 +143,6 @@ class DeleteUserUseCase(TracedUseCase):
 
         # Remove user from all remaining groups (including as owner/member) in one operation
         self.group_member_repository.remove_principal_from_all_groups(user_id)
-        self._service_account_departure_notice_service.notify_departure(user_id, user.name, surviving_groups)
 
         # Takes the user's credentials of every kind with it.
         self.user_repository.delete(user_id)
@@ -168,3 +167,9 @@ class DeleteUserUseCase(TracedUseCase):
         # Delete personal group after event (so password context can clean up)
         if personal_group:
             self.group_repository.delete_group(personal_group.id)
+
+        # Last: a failed notice must not leave the deletion half done.
+        try:
+            self._service_account_departure_notice_service.notify_departure(user_id, user.name, surviving_groups)
+        except Exception:
+            logger.exception("Could not notify owners after a user deletion", extra={"user_id": str(user_id)})

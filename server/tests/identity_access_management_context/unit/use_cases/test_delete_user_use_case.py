@@ -603,6 +603,32 @@ def test_given_a_surviving_group_where_the_user_issued_a_token_when_deleting_the
     assert notice.remaining_owner_ids == (other_owner_id,)
 
 
+def test_given_the_notice_fails_when_deleting_a_user_then_the_deletion_still_completes(
+    use_case: DeleteUserUseCase,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    service_account_departure_notice_service,
+    domain_event_publisher,
+):
+    user_id, personal_group_id = _user_with_personal_group(user_repository, group_repository, group_member_repository)
+    group_id = uuid4()
+    group_repository.save_group(Group(id=group_id, name="CI-Prod", is_personal=False))
+    group_member_repository.add_member(group_id, user_id, is_owner=True)
+    group_member_repository.add_member(group_id, uuid4(), is_owner=True)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("service account store unavailable")
+
+    service_account_departure_notice_service.notify_departure = fail
+
+    use_case.execute(DeleteUserCommand(user_id=user_id, requesting_user=AuthenticatedUser(uuid4(), ["admin"])))
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_repository.get_by_id(personal_group_id) is None
+    assert len(domain_event_publisher.get_published_events_of_type(UserDeletedEvent)) == 1
+
+
 def test_given_a_solely_owned_group_where_the_user_issued_a_token_when_deleting_them_then_nobody_is_told(
     use_case: DeleteUserUseCase,
     user_repository,

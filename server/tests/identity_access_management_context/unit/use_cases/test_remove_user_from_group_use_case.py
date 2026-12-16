@@ -702,6 +702,26 @@ def test_given_someone_who_issued_no_token_when_leaving_then_nobody_is_told(
     assert _notices(event_publisher) == []
 
 
+def test_given_the_notice_fails_when_leaving_then_the_departure_is_still_recorded_and_links_revoked(
+    use_case,
+    team,
+    group_member_repository,
+    group_event_repository,
+    service_account_departure_notice_service,
+    one_time_link_revocation_gateway,
+):
+    def fail(*args, **kwargs):
+        raise RuntimeError("service account store unavailable")
+
+    service_account_departure_notice_service.notify_departure = fail
+
+    _leave(use_case)
+
+    assert not group_member_repository.is_member(TEAM_ID, LEAVER_ID)
+    assert [event["event_type"] for event in group_event_repository.events] == ["UserRemovedFromGroupEvent"]
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == [LEAVER_ID]
+
+
 def test_given_a_refused_removal_when_the_target_issued_tokens_then_nobody_is_told(
     use_case, team, service_account_repository, service_account_event_repository, event_publisher
 ):
