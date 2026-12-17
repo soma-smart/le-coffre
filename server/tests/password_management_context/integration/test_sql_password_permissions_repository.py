@@ -204,8 +204,8 @@ def test_list_all_permissions_for_multiple_users(sql_password_permissions_reposi
     assert PasswordPermission.READ in result[user2_id].permissions
 
 
-# Method: revoke_all_access_for_owner_group
-def test_should_revoke_all_access_when_revoking_for_owner_group(
+# Method: revoke_all_access_for_passwords
+def test_should_revoke_all_access_when_revoking_for_passwords(
     sql_password_permissions_repository,
 ):
     # Given
@@ -224,7 +224,7 @@ def test_should_revoke_all_access_when_revoking_for_owner_group(
     sql_password_permissions_repository.grant_access(other_group_id, password2_id, PasswordPermission.READ)
 
     # When
-    sql_password_permissions_repository.revoke_all_access_for_owner_group(owner_group_id)
+    sql_password_permissions_repository.revoke_all_access_for_passwords([password1_id, password2_id, password3_id])
 
     # Then - all ownerships and permissions for these passwords should be revoked
     assert not sql_password_permissions_repository.is_owner(owner_group_id, password1_id)
@@ -238,7 +238,7 @@ def test_should_revoke_all_access_when_revoking_for_owner_group(
     )
 
 
-def test_should_not_affect_other_passwords_when_revoking_for_owner_group(
+def test_should_not_affect_other_passwords_when_revoking_for_passwords(
     sql_password_permissions_repository,
 ):
     # Given
@@ -252,7 +252,7 @@ def test_should_not_affect_other_passwords_when_revoking_for_owner_group(
     sql_password_permissions_repository.grant_access(group2_id, password1_id, PasswordPermission.READ)
 
     # When
-    sql_password_permissions_repository.revoke_all_access_for_owner_group(group1_id)
+    sql_password_permissions_repository.revoke_all_access_for_passwords([password1_id])
 
     # Then - password2 owned by group2 should remain intact
     assert sql_password_permissions_repository.is_owner(group2_id, password2_id)
@@ -262,14 +262,12 @@ def test_should_not_affect_other_passwords_when_revoking_for_owner_group(
     )
 
 
-def test_should_do_nothing_when_revoking_for_owner_group_with_no_passwords(
+def test_should_do_nothing_when_revoking_for_no_passwords(
     sql_password_permissions_repository,
 ):
-    # Given
-    group_id = uuid4()
-
     # When / Then - should not raise any exception
-    sql_password_permissions_repository.revoke_all_access_for_owner_group(group_id)
+    sql_password_permissions_repository.revoke_all_access_for_passwords([])
+    sql_password_permissions_repository.revoke_all_access_for_passwords([uuid4()])
 
 
 # Method: list_password_ids_owned_by
