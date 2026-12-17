@@ -14,6 +14,9 @@ from identity_access_management_context.adapters.primary.fastapi.app_dependencie
     get_sso_login_usecase,
 )
 from identity_access_management_context.adapters.primary.fastapi.routes.sso.get_sso_url_route import (
+    SSO_CODE_VERIFIER_COOKIE,
+    SSO_LOGIN_COOKIES,
+    SSO_NONCE_COOKIE,
     SSO_STATE_COOKIE,
 )
 from identity_access_management_context.application.commands.sso_login_command import (
@@ -41,16 +44,18 @@ REDIRECT_URI_OVERRIDE_DETAIL = (
 
 
 def _revoke_sso_state(request: Request, response: Response) -> None:
-    revoke_cookie(request, response, SSO_STATE_COOKIE, secure=get_cookie_secure_setting(), samesite="lax")
+    for key in SSO_LOGIN_COOKIES:
+        revoke_cookie(request, response, key, secure=get_cookie_secure_setting(), samesite="lax")
 
 
-def _state_rejection_reason(state: str | None, expected_state: str | None) -> str | None:
+def _state_rejection_reason(request: Request, state: str | None) -> str | None:
     """Why the CSRF state check failed, or None when it passed."""
     if not state:
         return "state query parameter missing"
-    if not expected_state:
-        return "sso_state cookie missing — the client must reuse one cookie jar across /auth/sso/url and this callback"
-    if not secrets.compare_digest(state, expected_state):
+    for key in SSO_LOGIN_COOKIES:
+        if not request.cookies.get(key):
+            return f"{key} cookie missing: the client must reuse one cookie jar across /auth/sso/url and this callback"
+    if not secrets.compare_digest(state, request.cookies[SSO_STATE_COOKIE]):
         return "state mismatch"
     return None
 
@@ -92,6 +97,10 @@ async def sso_callback(
 
     Returns user information and sets HTTP-only secure cookies with JWT tokens.
 
+    The state must match the cookie set by `/auth/sso/url`; the PKCE verifier and
+    nonce cookies set there go with the code exchange, and the ID token must carry
+    that nonce. Otherwise the answer is 400.
+
     A first login creates the account, and answers 403 when the provider has not
     verified the email: false, or absent at a provider that lists the claim.
 
@@ -106,8 +115,7 @@ async def sso_callback(
         logger.warning("Rejecting SSO callback: redirect_uri override is no longer supported")
         raise HTTPException(status_code=400, detail=REDIRECT_URI_OVERRIDE_DETAIL)
 
-    expected_state = request.cookies.get(SSO_STATE_COOKIE)
-    rejection_reason = _state_rejection_reason(state, expected_state)
+    rejection_reason = _state_rejection_reason(request, state)
     if rejection_reason:
         # The body stays generic so a forged state learns nothing. The reason goes
         # to the log only, and never carries the state itself — it is a CSRF token.
@@ -119,7 +127,11 @@ async def sso_callback(
     _revoke_sso_state(request, response)
 
     try:
-        command = SsoLoginCommand(code=code)
+        command = SsoLoginCommand(
+            code=code,
+            code_verifier=request.cookies[SSO_CODE_VERIFIER_COOKIE],
+            nonce=request.cookies[SSO_NONCE_COOKIE],
+        )
         result = await usecase.execute(command)
 
         # Set JWT tokens in HTTP-only cookies (not accessible by JavaScript)
