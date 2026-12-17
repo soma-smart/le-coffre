@@ -493,7 +493,7 @@
         "promoteQuestion": "Êtes-vous sûr de vouloir promouvoir \"{username}\" en ADMIN ?",
         "promoteDescription": "Cela leur accordera tous les privilèges d'administration.\nIls pourront gérer les utilisateurs, les groupes et les paramètres système.",
         "deleteQuestion": "Êtes-vous sûr de vouloir supprimer l'utilisateur \"{username}\" ?",
-        "deleteDescription": "Cette action est irréversible.\nToutes les données associées à cet utilisateur seront définitivement supprimées.\nLes mots de passe de son espace personnel sont supprimés, y compris ceux partagés avec des groupes.",
+        "deleteDescription": "Cette action est irréversible.\nToutes les données associées à cet utilisateur seront définitivement supprimées.\nLes mots de passe de son espace personnel seront supprimés, y compris ceux partagés avec des groupes.",
         "promoteToAdminLabel": "Promouvoir admin",
         "fetchFailed": "Impossible de récupérer les utilisateurs",
         "promotedDetail": "L'utilisateur {username} a été promu ADMIN",
