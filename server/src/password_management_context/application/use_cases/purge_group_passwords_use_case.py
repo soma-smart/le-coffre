@@ -32,12 +32,12 @@ class PurgeGroupPasswordsUseCase(TracedUseCase):
 
     def execute(self, command: PurgeGroupPasswordsCommand) -> int:
         """Return how many passwords were deleted."""
-        # Read first: every deletion below goes through the ownership rows, removed last.
+        # Read first, and only these: a password created meanwhile keeps its ownership for the next pass.
         password_ids = self.password_permissions_repository.list_password_ids_owned_by(command.group_id)
 
         for password_id in password_ids:
             self.one_time_link_repository.delete_for_password(password_id)
-        self.password_repository.delete_by_owner_group(command.group_id)
+        self.password_repository.delete_many(password_ids)
 
         # Recorded while the ownership rows still name the passwords, so a second run records what a failed one missed.
         already_recorded = {
@@ -58,6 +58,6 @@ class PurgeGroupPasswordsUseCase(TracedUseCase):
                 )
             )
 
-        self.password_permissions_repository.revoke_all_access_for_owner_group(command.group_id)
+        self.password_permissions_repository.revoke_all_access_for_passwords(password_ids)
         self.password_permissions_repository.revoke_all_access_held_by_group(command.group_id)
         return len(password_ids)

@@ -123,12 +123,36 @@ def test_given_a_purge_interrupted_after_the_passwords_went_when_purging_again_t
     password_id = owned(GROUP_ID)
     password_permissions_repository.grant_access(OTHER_GROUP_ID, password_id, PasswordPermission.READ)
     _link(one_time_link_repository, password_id)
-    password_repository.delete_by_owner_group(GROUP_ID)
+    password_repository.delete_many([password_id])
 
     _purge(use_case)
 
     assert password_permissions_repository.list_all_permissions_for(password_id) == {}
     assert one_time_link_repository.list_for_password(password_id, limit=10) == []
+
+
+def test_given_a_password_created_during_a_purge_when_purging_again_then_it_is_deleted_and_recorded(
+    use_case, owned, password_repository, one_time_link_repository, password_event_repository, monkeypatch
+):
+    """The purge reads the passwords first: one created after that read is left whole for the next pass."""
+    owned(GROUP_ID)
+    created_meanwhile: list[UUID] = []
+    delete_for_password = one_time_link_repository.delete_for_password
+
+    def creating_one_meanwhile(password_id: UUID) -> None:
+        if not created_meanwhile:
+            created_meanwhile.append(owned(GROUP_ID))
+        delete_for_password(password_id)
+
+    monkeypatch.setattr(one_time_link_repository, "delete_for_password", creating_one_meanwhile)
+    _purge(use_case)
+    monkeypatch.setattr(one_time_link_repository, "delete_for_password", delete_for_password)
+
+    assert _purge(use_case) == 1
+    with pytest.raises(PasswordNotFoundError):
+        password_repository.get_by_id(created_meanwhile[0])
+    deleted = {event["password_id"] for event in password_event_repository.events}
+    assert created_meanwhile[0] in deleted
 
 
 def test_given_a_group_without_passwords_when_purging_then_nothing_happens(use_case, password_event_repository):
