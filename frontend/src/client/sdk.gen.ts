@@ -229,7 +229,9 @@ export const listPasswordsPasswordsListGet = <ThrowOnError extends boolean = fal
  * Retrieve the event history for a specific password.
  *
  * Admins can list events for any password. Owners and members can list events
- * for passwords they have access to through their groups.
+ * for passwords they have access to through their groups: the owner group sees
+ * the whole history, a group the password is shared with sees the shares of its
+ * own groups and its own actions.
  *
  * - **password_id**: The ID of the password
  * - **event_type**: Optional filter by event types
@@ -612,10 +614,12 @@ export const updateShareExpirationPasswordsPasswordIdShareGroupIdPatch = <ThrowO
  * List all users who have access to a specific password.
  *
  * - **password_id**: UUID of the password to query access for
- * - **Authentication**: Requires authentication via access_token cookie (owner only)
+ * - **Authentication**: Requires authentication via access_token cookie
  *
  * Returns a list of users with their permissions and ownership status.
- * Only the owner of the password can list who has access to it.
+ * The owner group and administrators see every access. A group the password is
+ * shared with sees the owners of the owner group and its own groups, not the
+ * other shares.
  *
  * Shares that have already expired are still listed, carrying a past
  * **expires_at**, so their owner can see them and extend them.
@@ -729,6 +733,8 @@ export const deleteUserUsersUserIdDelete = <ThrowOnError extends boolean = false
  * Retrieve a user by its ID.
  *
  * - **user_id**: The ID of the user to retrieve
+ *
+ * The same fields as a search result. Roles are listed to administrators by `GET /users/`.
  *
  * - **Authentication**: Requires authentication via access_token cookie
  */

@@ -718,10 +718,6 @@ export type GetUserResponse = {
      * Name
      */
     name: string;
-    /**
-     * Roles
-     */
-    roles?: Array<string>;
 };
 
 /**

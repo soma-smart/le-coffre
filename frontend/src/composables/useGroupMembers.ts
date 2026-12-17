@@ -1,11 +1,11 @@
 import { computed, ref, type Ref } from 'vue'
 import type { Group } from '@/domain/group/Group'
-import type { SearchUser, User } from '@/domain/user/User'
+import type { SearchUser } from '@/domain/user/User'
 import { useAsyncStatus } from '@/composables/useAsyncStatus'
 
 export interface GroupMembersUseCases {
   users: {
-    get: { execute(command: { userId: string }): Promise<User> }
+    get: { execute(command: { userId: string }): Promise<SearchUser> }
     search: { execute(command: { query: string }): Promise<SearchUser[]> }
   }
   groups: { get: { execute(command: { groupId: string }): Promise<Group> } }
@@ -43,8 +43,8 @@ const MIN_SEARCH_QUERY_LENGTH = 3
  */
 export function useGroupMembers(options: UseGroupMembersOptions) {
   const groupDetails = ref<Group | null>(null)
-  const ownerUsers = ref<User[]>([])
-  const memberUsers = ref<User[]>([])
+  const ownerUsers = ref<SearchUser[]>([])
+  const memberUsers = ref<SearchUser[]>([])
 
   const fetch = useAsyncStatus<void>()
   const action = useAsyncStatus<void>()
@@ -87,7 +87,7 @@ export function useGroupMembers(options: UseGroupMembersOptions) {
       const results = await Promise.allSettled(
         memberIds.map((userId) => options.useCases.users.get.execute({ userId })),
       )
-      const userById = new Map<string, User>()
+      const userById = new Map<string, SearchUser>()
       results.forEach((r, i) => {
         if (r.status === 'fulfilled') {
           userById.set(r.value.id, r.value)

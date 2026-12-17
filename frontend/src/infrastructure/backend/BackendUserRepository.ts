@@ -46,11 +46,11 @@ export class BackendUserRepository implements UserRepository {
     return response.data ? meToUser(response.data) : null
   }
 
-  async get(userId: string): Promise<User> {
+  async get(userId: string): Promise<SearchUser> {
     const response = await getUserUsersUserIdGet({ path: { user_id: userId } })
     this.throwIfError(response.error, response.response?.status, userId)
     if (!response.data) throw new UserNotFoundError(userId)
-    return basicToUser(response.data)
+    return lookupToSearchUser(response.data)
   }
 
   async list(): Promise<User[]> {
@@ -161,15 +161,12 @@ function meToUser(dto: GetUserMeResponse): User {
   }
 }
 
-function basicToUser(dto: GetUserResponse): User {
+function lookupToSearchUser(dto: GetUserResponse): SearchUser {
   return {
     id: dto.id,
     username: dto.username,
-    email: dto.email,
     name: dto.name,
-    roles: dto.roles ?? [],
-    personalGroupId: null,
-    isSso: false,
+    email: dto.email,
   }
 }
 

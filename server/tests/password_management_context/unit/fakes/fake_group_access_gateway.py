@@ -23,6 +23,9 @@ class FakeGroupAccessGateway:
             principal_id, group_id
         )
 
+    def groups_among(self, principal_id: UUID, group_ids) -> set[UUID]:
+        return {group_id for group_id in group_ids if self.is_principal_member_of_group(principal_id, group_id)}
+
     def group_exists(self, group_id: UUID) -> bool:
         return group_id in self._group_owners or group_id in self._group_members
 

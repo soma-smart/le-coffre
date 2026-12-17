@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from uuid import UUID
 
 from identity_access_management_context.application.gateways import (
@@ -70,6 +71,24 @@ class GroupAccessGatewayAdapter:
         # it reads what the group reads, and is never an owner, so it can change nothing.
         service_account = self._service_account(principal_id)
         return service_account is not None and service_account.is_active and service_account.group_id == group_id
+
+    def groups_among(self, principal_id: UUID, group_ids: Collection[UUID]) -> set[UUID]:
+        """The groups among these that the principal owns or belongs to, read in three queries at most.
+
+        The same three ways to belong as above: a membership row, its personal group, the group of a service account.
+        """
+        wanted = set(group_ids)
+        if not wanted:
+            return set()
+        pairs = {(group_id, principal_id) for group_id in wanted}
+        found = {group_id for group_id, _ in self._group_member_repository.memberships_among(pairs)}
+        personal = self._group_repository.get_by_principal_id(principal_id)
+        if personal is not None and personal.id in wanted:
+            found.add(personal.id)
+        service_account = self._service_account(principal_id)
+        if service_account is not None and service_account.is_active and service_account.group_id in wanted:
+            found.add(service_account.group_id)
+        return found
 
     def group_exists(self, group_id: UUID) -> bool:
         """Check if a group exists.

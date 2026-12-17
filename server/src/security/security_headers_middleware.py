@@ -21,25 +21,36 @@ CONTENT_SECURITY_POLICY = (
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Attach conservative browser security headers to every response."""
+    """Attach conservative browser security headers to every response.
+
+    Registered outermost, so the responses other middleware returns early carry
+    them too. An unhandled error is answered outside every middleware: its
+    handler calls apply_security_headers itself.
+    """
 
     async def dispatch(
         self,
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        response = await call_next(request)
-        if not _is_docs_request(request):
-            response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault(
-            "Permissions-Policy",
-            "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
-        )
-        response.headers.setdefault("X-XSS-Protection", "0")
-        return response
+        return apply_security_headers(request, await call_next(request))
+
+
+def apply_security_headers(request: Request, response: Response) -> Response:
+    """Set every security header the response does not set itself."""
+    if not _is_docs_request(request):
+        response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    )
+    response.headers.setdefault("X-XSS-Protection", "0")
+    # Every answer depends on who asks or on the vault's state, and some carry secrets.
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 def _is_docs_request(request: Request) -> bool:
