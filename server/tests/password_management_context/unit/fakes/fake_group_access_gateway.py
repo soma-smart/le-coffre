@@ -43,6 +43,11 @@ class FakeGroupAccessGateway:
         """Test helper: register a user as a (non-owner) member of the group."""
         self._group_members.setdefault(group_id, set()).add(principal_id)
 
+    def delete_group(self, group_id: UUID) -> None:
+        """Test helper: the group is gone."""
+        self._group_owners.pop(group_id, None)
+        self._group_members.pop(group_id, None)
+
     def add_group_with_passwords(self, group_id: UUID) -> None:
         """Test helper to simulate a group owning passwords"""
         self._groups_with_passwords.add(group_id)
