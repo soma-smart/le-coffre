@@ -24,6 +24,7 @@ from identity_access_management_context.domain.exceptions import (
 logger = logging.getLogger(__name__)
 
 _HTTP_TIMEOUT_SECONDS = 10.0
+_ID_TOKEN_CLOCK_SKEW_SECONDS = 60
 
 
 class OAuth2SsoGateway(SsoGateway):
@@ -161,7 +162,7 @@ class OAuth2SsoGateway(SsoGateway):
                 authorization_response=auth_response,
                 code_verifier=code_verifier,
             )
-            self._check_id_token(token, config.client_id, nonce)
+            subject = self._check_id_token(token, config.client_id, nonce)
 
             # Fetch user information
             async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS, follow_redirects=False) as http_client:
@@ -173,6 +174,9 @@ class OAuth2SsoGateway(SsoGateway):
                 resp = await http_client.get(config.userinfo_endpoint, headers=headers)
                 resp.raise_for_status()
                 user_info = resp.json()
+            # The nonce vouches for the ID token only: the user info must describe the same person.
+            if str(user_info.get("sub") or "") != subject:
+                raise InvalidSsoCodeException("The user info does not describe the subject of the ID token")
 
             # Extract user information based on provider
             email = self._extract_email(user_info)
@@ -187,26 +191,37 @@ class OAuth2SsoGateway(SsoGateway):
                 email_verified=self._extract_email_verified(user_info),
             )
 
-        except InvalidSsoCodeException:
+        except InvalidSsoCodeException as e:
+            logger.warning("SSO callback refused: %s", e)
             raise
         except Exception as e:
             logger.warning("SSO callback validation failed: %s", e)
             raise InvalidSsoCodeException("SSO authentication failed") from e
 
     @staticmethod
-    def _check_id_token(token: dict[str, Any], client_id: str, nonce: str) -> None:
-        """Refuse an ID token issued to another client, or for another browser's login."""
+    def _check_id_token(token: dict[str, Any], client_id: str, nonce: str) -> str:
+        """The ID token's subject. Refuse a token issued to another client, expired, or for another browser's login."""
         id_token = token.get("id_token")
         if not id_token:
             raise InvalidSsoCodeException("The SSO provider returned no ID token")
         # Received straight from the token endpoint over TLS: OIDC Core 3.1.3.7 lets TLS stand for the signature.
-        claims = jwt.decode(id_token, options={"verify_signature": False})
+        try:
+            claims = jwt.decode(
+                id_token,
+                options={"verify_signature": False, "verify_exp": True, "require": ["exp", "sub"]},
+                leeway=_ID_TOKEN_CLOCK_SKEW_SECONDS,
+            )
+        except jwt.PyJWTError as e:
+            raise InvalidSsoCodeException(f"The ID token is not usable: {e}") from e
         audience = claims.get("aud")
         audiences = audience if isinstance(audience, list) else [audience]
         if client_id not in audiences:
             raise InvalidSsoCodeException("The ID token was issued to another client")
+        if claims.get("azp", client_id) != client_id:
+            raise InvalidSsoCodeException("The ID token was authorized for another client")
         if not secrets.compare_digest(str(claims.get("nonce") or "").encode(), nonce.encode()):
             raise InvalidSsoCodeException("The ID token does not carry the nonce of this login")
+        return str(claims["sub"])
 
     async def publishes_email_verified(self, config: SsoConfiguration) -> bool:
         """Whether the provider's discovery document lists `email_verified` among its claims."""

@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
+from identity_access_management_context.adapters.primary.fastapi.routes.sso import get_sso_url_route
 from tests.e2e.conftest import authenticate_sso_user, create_sso_user_in_provider, sso_callback
 
 
@@ -211,3 +212,22 @@ def test_a_rejected_callback_revokes_every_login_cookie(e2e_client, configured_s
     e2e_client.get("/api/auth/sso/callback?code=anything&state=forged-state")
 
     assert [e2e_client.cookies.get(name) for name in ("sso_state", "sso_code_verifier", "sso_nonce")] == [None] * 3
+
+
+def test_a_callback_refused_for_its_redirect_uri_revokes_every_login_cookie(e2e_client, configured_sso):
+    e2e_client.get("/api/auth/sso/url")
+
+    response = e2e_client.get("/api/auth/sso/callback?code=anything&state=s&redirect_uri=http://127.0.0.1:9876/cb")
+
+    assert response.status_code == 400
+    assert [e2e_client.cookies.get(name) for name in ("sso_state", "sso_code_verifier", "sso_nonce")] == [None] * 3
+
+
+def test_over_https_the_login_cookies_can_only_come_from_this_host(e2e_client, configured_sso, monkeypatch):
+    monkeypatch.setattr(get_sso_url_route, "get_cookie_secure_setting", lambda: True)
+
+    set_cookies = e2e_client.get("/api/auth/sso/url").headers.get_list("set-cookie")
+
+    for name in ("sso_state", "sso_code_verifier", "sso_nonce"):
+        (cookie,) = [header for header in set_cookies if header.startswith(f"__Host-{name}=")]
+        assert "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie

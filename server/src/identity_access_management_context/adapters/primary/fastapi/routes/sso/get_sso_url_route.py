@@ -26,6 +26,17 @@ SSO_LOGIN_COOKIES = (SSO_STATE_COOKIE, SSO_CODE_VERIFIER_COOKIE, SSO_NONCE_COOKI
 SSO_STATE_MAX_AGE_SECONDS = 600
 
 
+def sso_login_cookie_names() -> tuple[str, str, str]:
+    """The state, verifier and nonce cookie names.
+
+    Over https they take the `__Host-` prefix: a browser then accepts them only
+    from this exact host, so a sibling subdomain cannot plant its own.
+    """
+    prefix = "__Host-" if get_cookie_secure_setting() else ""
+    state, verifier, nonce = (f"{prefix}{name}" for name in SSO_LOGIN_COOKIES)
+    return state, verifier, nonce
+
+
 @router.get(
     "/sso/url",
     status_code=200,
@@ -53,7 +64,8 @@ async def get_sso_url(
         )
         authorize_url = await usecase.execute(command)
 
-        for key, value in zip(SSO_LOGIN_COOKIES, (command.state, command.code_verifier, command.nonce), strict=True):
+        values = (command.state, command.code_verifier, command.nonce)
+        for key, value in zip(sso_login_cookie_names(), values, strict=True):
             response.set_cookie(
                 key=key,
                 value=value,
@@ -61,6 +73,7 @@ async def get_sso_url(
                 secure=get_cookie_secure_setting(),
                 samesite="lax",  # must survive the top-level GET redirect back from the IdP
                 max_age=SSO_STATE_MAX_AGE_SECONDS,
+                path="/",  # required by the __Host- prefix
             )
 
         return authorize_url
