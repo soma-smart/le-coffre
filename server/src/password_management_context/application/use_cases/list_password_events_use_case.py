@@ -27,6 +27,8 @@ from shared_kernel.domain.services import AdminPermissionChecker
 
 # The events that name the group a share was granted to, or withdrawn from.
 _SHARE_GROUP_KEYS = ("shared_with_group_id", "unshared_with_group_id")
+# Filed under the link's issuer, but done by an anonymous reader: not an action of the issuer's.
+_NOT_THE_ACTOR_S_OWN = frozenset({"OneTimeLinkReadEvent"})
 
 
 class ListPasswordEventsUseCase(TracedUseCase):
@@ -136,7 +138,11 @@ class ListPasswordEventsUseCase(TracedUseCase):
         return [
             event
             for event in events
-            if str(event["actor_principal_id"]) == str(principal_id) or share_groups(event) & its_groups
+            if (
+                str(event["actor_principal_id"]) == str(principal_id)
+                and event["event_type"] not in _NOT_THE_ACTOR_S_OWN
+            )
+            or share_groups(event) & its_groups
         ]
 
     def _has_live_access(self, its_groups: set[UUID], all_permissions: GroupPermissions) -> bool:

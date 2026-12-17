@@ -439,3 +439,54 @@ def test_given_the_owner_group_or_an_admin_when_listing_events_then_the_whole_hi
     use_case: ListPasswordEventsUseCase, shared_password_history: UUID, user: AuthenticatedUser
 ):
     assert len(_labels(use_case, shared_password_history, user)) == 7
+
+
+def test_given_a_link_issued_by_a_recipient_when_listing_events_then_its_anonymous_reads_are_not_shown_as_its_own(
+    use_case: ListPasswordEventsUseCase,
+    shared_password_history: UUID,
+    password_event_repository: FakePasswordEventRepository,
+):
+    """A link read is filed under its issuer, but the reader is anonymous: an issuer who left the owner group
+    must not keep following the reads of a link it no longer answers for."""
+    password_event_repository.append_event(
+        event_id=UUID(int=100),
+        event_type="OneTimeLinkReadEvent",
+        occurred_on=datetime(2026, 2, 7, 10, 0, 0),
+        password_id=shared_password_history,
+        actor_principal_id=RECIPIENT.user_id,
+        event_data={"label": "link read", "actor": "anonymous"},
+    )
+
+    assert "link read" not in _labels(use_case, shared_password_history, RECIPIENT)
+
+
+WITHDRAWN_GROUP_ID = UUID("0a000000-0000-0000-0000-000000000004")
+
+
+def test_given_a_share_withdrawn_from_one_of_its_groups_when_listing_events_then_only_its_members_see_it(
+    use_case: ListPasswordEventsUseCase,
+    shared_password_history: UUID,
+    group_access_gateway: FakeGroupAccessGateway,
+    password_event_repository: FakePasswordEventRepository,
+):
+    """The withdrawn group is no longer among the permissions: its members are found by a second lookup."""
+    group_access_gateway.add_group_member(WITHDRAWN_GROUP_ID, RECIPIENT.user_id)
+    other_recipient = AuthenticatedUser(user_id=UUID("0b000000-0000-0000-0000-000000000004"), roles=[])
+    group_access_gateway.add_group_member(RECIPIENT_GROUP_ID, other_recipient.user_id)
+    for hour, (label, event_type, key) in enumerate(
+        [
+            ("shared then", "PasswordSharedEvent", "shared_with_group_id"),
+            ("withdrawn", "PasswordUnsharedEvent", "unshared_with_group_id"),
+        ]
+    ):
+        password_event_repository.append_event(
+            event_id=UUID(int=200 + hour),
+            event_type=event_type,
+            occurred_on=datetime(2026, 2, 8, 10 + hour, 0, 0),
+            password_id=shared_password_history,
+            actor_principal_id=OWNER.user_id,
+            event_data={"label": label, key: str(WITHDRAWN_GROUP_ID)},
+        )
+
+    assert {"shared then", "withdrawn"} <= _labels(use_case, shared_password_history, RECIPIENT)
+    assert not {"shared then", "withdrawn"} & _labels(use_case, shared_password_history, other_recipient)
