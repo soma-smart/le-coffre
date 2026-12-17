@@ -39,9 +39,17 @@ class PurgeGroupPasswordsUseCase(TracedUseCase):
             self.one_time_link_repository.delete_for_password(password_id)
         self.password_repository.delete_by_owner_group(command.group_id)
 
-        # Recorded while the ownership rows still name the passwords: a failure here is retried in full.
+        # Recorded while the ownership rows still name the passwords, so a second run records what a failed one missed.
+        already_recorded = {
+            str(event["password_id"])
+            for event in self.password_event_repository.list_events_bulk(
+                password_ids, event_types=[PasswordDeletedEvent.__name__]
+            )
+        }
         event_storage_service = PasswordEventStorageService(self.password_event_repository)
         for password_id in password_ids:
+            if str(password_id) in already_recorded:
+                continue
             event_storage_service.store_event(
                 PasswordDeletedEvent(
                     password_id=password_id,
