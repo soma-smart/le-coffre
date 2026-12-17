@@ -39,9 +39,9 @@ with the vault the way a device pairs with an account:
    query and no fragment. The user signs in there however they usually do
    (password or SSO, the web app's own flows), **types the code shown in the
    popup**, sees the requesting IP and what the credential will be able to do,
-   and approves or refuses. A request from another address than the approver's
-   is flagged on the page and needs an explicit confirmation, and its token
-   lasts a day at most. The code never travels in the URL: a code in the
+   and approves or refuses. A request from another address than the approver's,
+   or whose address a proxy hides, is flagged on the page and needs an explicit
+   confirmation, and a confirmed approval mints a token of a day at most. The code never travels in the URL: a code in the
    URL is a code the URL's author can pre-fill, and the ceremony rests on the
    user carrying it across themselves.
 3. **Exchange.** The worker polls `POST /api/extension/device/exchange` with the
