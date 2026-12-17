@@ -1,6 +1,9 @@
 import logging
 from urllib.parse import parse_qs, urlparse
 
+import httpx
+import pytest
+
 from tests.e2e.conftest import authenticate_sso_user, create_sso_user_in_provider, sso_callback
 
 
@@ -165,3 +168,46 @@ def test_a_first_sso_login_with_a_verified_email_creates_the_account(client_fact
     signed_in = authenticate_sso_user(client_factory(), configured_sso, verified)
 
     assert signed_in["email"] == "ann@example.com"
+
+
+def _code_for(sso_url: str, sso_user) -> str:
+    authorized = httpx.post(sso_url, data={"sub": sso_user["sub"]}, follow_redirects=False)
+    return parse_qs(urlparse(authorized.headers["location"]).query)["code"][0]
+
+
+def test_a_code_issued_to_one_browser_does_not_sign_in_another(client_factory, configured_sso):
+    ann = create_sso_user_in_provider(configured_sso, "ann@example.com", "Ann Doe", email_verified=True)
+    first_browser, second_browser = client_factory(), client_factory()
+    code = _code_for(_extract_sso_url(first_browser.get("/api/auth/sso/url")), ann)
+    own_url = _extract_sso_url(second_browser.get("/api/auth/sso/url"))
+    own_state = parse_qs(urlparse(own_url).query)["state"][0]
+
+    response = second_browser.get(f"/api/auth/sso/callback?code={code}&state={own_state}")
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "SSO authentication failed"
+    assert second_browser.cookies.get("access_token") is None
+
+
+@pytest.mark.parametrize("cookie", ["sso_code_verifier", "sso_nonce"])
+def test_given_a_login_cookie_missing_when_calling_callback_should_refuse_and_log_it(
+    e2e_client, configured_sso, caplog, cookie
+):
+    url_response = e2e_client.get("/api/auth/sso/url")
+    state = parse_qs(urlparse(_extract_sso_url(url_response)).query)["state"][0]
+    e2e_client.cookies.delete(cookie)
+
+    with caplog.at_level(logging.WARNING, logger=_SSO_CALLBACK_LOGGER):
+        response = e2e_client.get(f"/api/auth/sso/callback?code=anything&state={state}")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid SSO state"
+    assert f"{cookie} cookie missing" in caplog.text
+
+
+def test_a_rejected_callback_revokes_every_login_cookie(e2e_client, configured_sso):
+    e2e_client.get("/api/auth/sso/url")
+
+    e2e_client.get("/api/auth/sso/callback?code=anything&state=forged-state")
+
+    assert [e2e_client.cookies.get(name) for name in ("sso_state", "sso_code_verifier", "sso_nonce")] == [None] * 3

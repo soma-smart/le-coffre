@@ -30,9 +30,15 @@ class SsoDiscoveryResult:
 
 
 class SsoGateway(Protocol):
-    async def get_authorize_url(self, config: SsoConfiguration, state: str | None = None) -> str: ...
+    async def get_authorize_url(self, config: SsoConfiguration, state: str, code_verifier: str, nonce: str) -> str:
+        """The provider's login URL, carrying the PKCE challenge of `code_verifier` and the nonce."""
+        ...
 
-    async def validate_callback(self, config: SsoConfiguration, code: str) -> SsoUserInfo: ...
+    async def validate_callback(
+        self, config: SsoConfiguration, code: str, code_verifier: str, nonce: str
+    ) -> SsoUserInfo:
+        """Exchange the code with its PKCE verifier; refuse an ID token without this nonce."""
+        ...
 
     async def publishes_email_verified(self, config: SsoConfiguration) -> bool:
         """Whether the provider lists `email_verified` among the claims it supports."""

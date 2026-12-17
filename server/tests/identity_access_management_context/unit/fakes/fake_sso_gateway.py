@@ -16,16 +16,22 @@ class FakeSsoGateway(SsoGateway):
         self._discovery_error: Exception | None = None
         self._discovery_result: SsoDiscoveryResult | None = None
         self.last_state: str | None = None
+        self.last_authorize_binding: tuple[str, str] | None = None
+        self.last_callback_binding: tuple[str, str] | None = None
         self.publishes_email_verified_claim = False
         self.discovery_reads = 0
         self.while_reading_discovery: Callable[[], None] | None = None
 
-    async def get_authorize_url(self, config: SsoConfiguration, state: str | None = None) -> str:
+    async def get_authorize_url(self, config: SsoConfiguration, state: str, code_verifier: str, nonce: str) -> str:
         self.last_state = state
+        self.last_authorize_binding = (code_verifier, nonce)
         return self._authorize_url
 
-    async def validate_callback(self, config: SsoConfiguration, code: str) -> SsoUserInfo:
+    async def validate_callback(
+        self, config: SsoConfiguration, code: str, code_verifier: str, nonce: str
+    ) -> SsoUserInfo:
         """Validate the SSO callback code and return user info"""
+        self.last_callback_binding = (code_verifier, nonce)
         if code not in self._valid_codes:
             raise InvalidSsoCodeException(f"Invalid SSO code: {code}")
         return self._valid_codes[code]

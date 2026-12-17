@@ -1,3 +1,5 @@
+import base64
+import hashlib
 from dataclasses import replace
 from datetime import datetime
 from urllib.parse import parse_qs, quote, urlparse
@@ -11,6 +13,9 @@ from identity_access_management_context.adapters.secondary import OAuth2SsoGatew
 from identity_access_management_context.application.gateways import SsoGateway
 from identity_access_management_context.domain.entities import SsoConfiguration
 from identity_access_management_context.domain.exceptions import InvalidSsoCodeException, InvalidSsoSettingsException
+
+VERIFIER = "integration-test-pkce-verifier-of-at-least-43-characters"
+NONCE = "integration-test-nonce"
 
 
 @pytest.fixture
@@ -114,7 +119,7 @@ async def test_configure_sso_with_oidc_discovery(sso_gateway: SsoGateway, oidc_s
         client_secret_decrypted=oidc_server["client_secret"],
     )
 
-    auth_url = await sso_gateway.get_authorize_url(config)
+    auth_url = await sso_gateway.get_authorize_url(config, "state", VERIFIER, NONCE)
 
     assert auth_url
 
@@ -145,7 +150,7 @@ async def test_complete_oauth2_flow(sso_gateway: SsoGateway, oidc_test_user):
     )
 
     # Step 2: Get authorization URL
-    auth_url = await sso_gateway.get_authorize_url(config)
+    auth_url = await sso_gateway.get_authorize_url(config, "state", VERIFIER, NONCE)
     assert auth_url, "Authorization URL should be generated"
 
     # Step 3: Simulate user authorization by posting directly to the mock provider
@@ -172,7 +177,7 @@ async def test_complete_oauth2_flow(sso_gateway: SsoGateway, oidc_test_user):
     assert auth_code, f"Authorization code not found in callback URL: {callback_url}"
 
     # Step 5: Exchange authorization code for tokens and user info
-    sso_user = await sso_gateway.validate_callback(config, auth_code)
+    sso_user = await sso_gateway.validate_callback(config, auth_code, VERIFIER, NONCE)
 
     # Verify SSO user data
     assert sso_user.email == oidc_test_user["email"], (
@@ -204,7 +209,7 @@ async def test_oauth2_flow_with_invalid_code(sso_gateway: SsoGateway, oidc_serve
         client_secret_decrypted=oidc_server["client_secret"],
     )
     with pytest.raises(Exception) as exc_info:
-        await sso_gateway.validate_callback(config, "invalid-code-xyz123")
+        await sso_gateway.validate_callback(config, "invalid-code-xyz123", VERIFIER, NONCE)
 
     # The exception should indicate authentication failure
     error_message = str(exc_info.value).lower()
@@ -260,7 +265,7 @@ async def test_should_reject_javascript_authorization_endpoint_in_authorize_url(
         client_secret_decrypted="x",
     )
     with pytest.raises(InvalidSsoSettingsException) as exc_info:
-        await strict_gateway.get_authorize_url(config)
+        await strict_gateway.get_authorize_url(config, "state", VERIFIER, NONCE)
     assert "document.cookie" not in str(exc_info.value)
 
 
@@ -281,7 +286,7 @@ async def test_should_reject_internal_token_endpoint_on_callback(strict_gateway:
         userinfo_endpoint="https://idp.example.com/userinfo",
     )
     with pytest.raises(InvalidSsoSettingsException):
-        await strict_gateway.validate_callback(config, "any-code")
+        await strict_gateway.validate_callback(config, "any-code", VERIFIER, NONCE)
 
 
 @pytest.mark.asyncio
@@ -339,21 +344,21 @@ async def test_multiple_users_authentication(oidc_server, sso_gateway):
     )
 
     # Authenticate as user1
-    auth_url1 = await sso_gateway.get_authorize_url(config)
+    auth_url1 = await sso_gateway.get_authorize_url(config, "state", VERIFIER, NONCE)
     response1 = httpx.post(auth_url1, data={"sub": user1_data["sub"]}, follow_redirects=False)
     callback_url1 = response1.headers.get("location")
     code1 = parse_qs(urlparse(callback_url1).query).get("code", [None])[0]
-    sso_user1 = await sso_gateway.validate_callback(config, code1)
+    sso_user1 = await sso_gateway.validate_callback(config, code1, VERIFIER, NONCE)
 
     assert sso_user1.email == user1_data["email"]
     assert sso_user1.display_name == user1_data["name"]
 
     # Authenticate as user2
-    auth_url2 = await sso_gateway.get_authorize_url(config)
+    auth_url2 = await sso_gateway.get_authorize_url(config, "state", VERIFIER, NONCE)
     response2 = httpx.post(auth_url2, data={"sub": user2_data["sub"]}, follow_redirects=False)
     callback_url2 = response2.headers.get("location")
     code2 = parse_qs(urlparse(callback_url2).query).get("code", [None])[0]
-    sso_user2 = await sso_gateway.validate_callback(config, code2)
+    sso_user2 = await sso_gateway.validate_callback(config, code2, VERIFIER, NONCE)
 
     assert sso_user2.email == user2_data["email"]
     assert sso_user2.display_name == user2_data["name"]
@@ -386,9 +391,11 @@ async def _log_in(sso_gateway: OAuth2SsoGateway, oidc_server, claims: dict):
     put = httpx.put(f"{oidc_server['issuer_url']}/users/{quote(sub)}", json={"email": sub, "name": "U", **claims})
     assert put.status_code == 204, put.text
     config = await _configured(sso_gateway, oidc_server)
-    authorized = httpx.post(await sso_gateway.get_authorize_url(config), data={"sub": sub}, follow_redirects=False)
+    authorized = httpx.post(
+        await sso_gateway.get_authorize_url(config, "state", VERIFIER, NONCE), data={"sub": sub}, follow_redirects=False
+    )
     code = parse_qs(urlparse(authorized.headers["location"]).query)["code"][0]
-    return await sso_gateway.validate_callback(config, code)
+    return await sso_gateway.validate_callback(config, code, VERIFIER, NONCE)
 
 
 @pytest.mark.asyncio
@@ -452,3 +459,59 @@ async def test_a_disallowed_discovery_url_is_refused_before_any_request(strict_g
     with pytest.raises(InvalidSsoSettingsException):
         await strict_gateway.publishes_email_verified(config)
     assert discovery.requests == []
+
+
+async def _authorize(sso_gateway: OAuth2SsoGateway, oidc_server, nonce: str = NONCE) -> tuple[SsoConfiguration, str]:
+    """Log `oidc-user@example.com` in at the mock and return the configuration and the code."""
+    sub = "oidc-user@example.com"
+    put = httpx.put(f"{oidc_server['issuer_url']}/users/{quote(sub)}", json={"email": sub, "name": "U"})
+    assert put.status_code == 204, put.text
+    config = await _configured(sso_gateway, oidc_server)
+    url = await sso_gateway.get_authorize_url(config, "state", VERIFIER, nonce)
+    authorized = httpx.post(url, data={"sub": sub}, follow_redirects=False)
+    return config, parse_qs(urlparse(authorized.headers["location"]).query)["code"][0]
+
+
+@pytest.mark.asyncio
+async def test_the_authorization_url_carries_the_pkce_challenge_and_the_nonce(sso_gateway, oidc_server):
+    config = await _configured(sso_gateway, oidc_server)
+
+    url = await sso_gateway.get_authorize_url(config, "state", VERIFIER, NONCE)
+    query = parse_qs(urlparse(url).query)
+
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+    assert query["code_challenge"] == [challenge]
+    assert query["code_challenge_method"] == ["S256"]
+    assert query["nonce"] == [NONCE]
+    assert VERIFIER not in url
+
+
+@pytest.mark.asyncio
+async def test_the_code_exchange_sends_the_pkce_verifier(sso_gateway, oidc_server, monkeypatch):
+    config, code = await _authorize(sso_gateway, oidc_server)
+    token_requests: list[httpx.Request] = []
+    make_client = sso_gateway._get_oauth_client
+
+    def recording_client(config: SsoConfiguration):
+        client = make_client(config)
+
+        async def record(request: httpx.Request) -> None:
+            if str(request.url) == config.token_endpoint:
+                token_requests.append(request)
+
+        client.event_hooks["request"].append(record)
+        return client
+
+    monkeypatch.setattr(sso_gateway, "_get_oauth_client", recording_client)
+
+    await sso_gateway.validate_callback(config, code, VERIFIER, NONCE)
+
+    assert [parse_qs(request.content.decode())["code_verifier"] for request in token_requests] == [[VERIFIER]]
+
+
+@pytest.mark.asyncio
+async def test_an_id_token_for_another_login_s_nonce_is_refused(sso_gateway, oidc_server):
+    config, code = await _authorize(sso_gateway, oidc_server, nonce="the-nonce-of-another-browser")
+
+    with pytest.raises(InvalidSsoCodeException):
+        await sso_gateway.validate_callback(config, code, VERIFIER, NONCE)

@@ -927,9 +927,11 @@ export const configureSsoProviderAuthSsoConfigurePost = <ThrowOnError extends bo
  *
  * Get the SSO authorization URL.
  *
- * Generates a CSRF ``state`` bound to the caller via an httpOnly cookie,
- * embeds it in the authorization URL, and returns that URL. The state is
- * verified against the cookie when the provider calls back.
+ * Generates a CSRF ``state``, a PKCE ``code_verifier`` and a ``nonce``, each
+ * bound to the caller via an httpOnly cookie. The URL carries the state, the
+ * verifier's S256 challenge and the nonce. When the provider calls back, the
+ * state is checked against its cookie, the verifier goes with the code
+ * exchange, and the ID token must carry the nonce.
  */
 export const getSsoUrlAuthSsoUrlGet = <ThrowOnError extends boolean = false>(options?: Options<GetSsoUrlAuthSsoUrlGetData, ThrowOnError>): RequestResult<GetSsoUrlAuthSsoUrlGetResponses, GetSsoUrlAuthSsoUrlGetErrors, ThrowOnError> => (options?.client ?? client).get<GetSsoUrlAuthSsoUrlGetResponses, GetSsoUrlAuthSsoUrlGetErrors, ThrowOnError>({ url: '/auth/sso/url', ...options });
 
@@ -945,6 +947,10 @@ export const getSsoUrlAuthSsoUrlGet = <ThrowOnError extends boolean = false>(opt
  * - **state**: (Optional) State parameter for CSRF protection
  *
  * Returns user information and sets HTTP-only secure cookies with JWT tokens.
+ *
+ * The state must match the cookie set by `/auth/sso/url`; the PKCE verifier and
+ * nonce cookies set there go with the code exchange, and the ID token must carry
+ * that nonce. Otherwise the answer is 400.
  *
  * A first login creates the account, and answers 403 when the provider has not
  * verified the email: false, or absent at a provider that lists the claim.
