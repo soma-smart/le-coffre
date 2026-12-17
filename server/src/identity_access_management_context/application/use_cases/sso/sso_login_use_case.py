@@ -91,9 +91,6 @@ class SsoLoginUseCase(TracedUseCase):
         # Step 1: Validate SSO code with the provider — truly async network call.
         sso_user_from_provider = await self._sso_gateway.validate_callback(sso_config, command.code)
 
-        # Steps 2-4: All remaining DB reads/writes are synchronous.
-        # Called directly (no asyncio.to_thread) because the underlying synchronous
-        # repository/session dependencies are not safe to use across threads.
         credential = SSOCredential(
             provider=sso_user_from_provider.sso_provider, subject=sso_user_from_provider.sso_user_id
         )
@@ -110,6 +107,9 @@ class SsoLoginUseCase(TracedUseCase):
             if linked_user is None and not email_verified:
                 raise SsoEmailNotVerifiedException(EmailAddress(sso_user_from_provider.email).value)
 
+        # Steps 2-4: the DB reads/writes below are synchronous.
+        # Called directly (no asyncio.to_thread) because the underlying synchronous
+        # repository/session dependencies are not safe to use across threads.
         def _resolve_user():
             user = linked_user
             if user is not None:
