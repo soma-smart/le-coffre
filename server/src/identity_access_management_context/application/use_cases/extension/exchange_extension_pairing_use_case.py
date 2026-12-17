@@ -159,7 +159,8 @@ class ExchangeExtensionPairingUseCase(TracedUseCase):
             # lives in a browser profile, far from where the user logged in.
             read_only=True,
             label=pairing.device_name,
-            expires_at=now + timedelta(seconds=self.token_lifetime_seconds),
+            expires_at=now
+            + pairing.token_lifetime(timedelta(seconds=self.token_lifetime_seconds), pairing.approved_from_ip),
             # Counted from issuance, so an exchange whose response the extension
             # lost does not leave a live credential behind forever.
             last_used_at=now,

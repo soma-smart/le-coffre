@@ -33,3 +33,5 @@ class ExtensionPairingTable(SQLModel, table=True):
     # Shown on the approval page: a foreign address is what gives away a remote
     # attacker who started the pairing.
     created_from_ip: str | None = Field(default=None, nullable=True)
+    # Compared with created_from_ip: a token approved from another address lives shorter.
+    approved_from_ip: str | None = Field(default=None, nullable=True)

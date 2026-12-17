@@ -76,6 +76,13 @@ class TestResolution:
         assert found.approved_by_user_id == approver
         assert found.denied_at is None
 
+    def test_should_persist_the_address_the_pairing_was_approved_from(self, sql_extension_pairing_repository):
+        stored = sql_extension_pairing_repository.add(_pairing())
+
+        sql_extension_pairing_repository.approve(stored.id, uuid4(), NOW, "198.51.100.7")
+
+        assert sql_extension_pairing_repository.get_by_user_code(stored.user_code).approved_from_ip == "198.51.100.7"
+
     def test_should_persist_the_denial_when_denying_a_pending_pairing(self, sql_extension_pairing_repository):
         stored = sql_extension_pairing_repository.add(_pairing())
 

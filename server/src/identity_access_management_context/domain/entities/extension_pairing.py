@@ -6,6 +6,7 @@ from identity_access_management_context.domain.exceptions import (
     ExtensionPairingAlreadyResolvedError,
     ExtensionPairingDeniedError,
     ExtensionPairingExpiredError,
+    ExtensionPairingFromAnotherAddressError,
     ExtensionPairingNotApprovedError,
     InvalidPkceVerifierError,
 )
@@ -22,6 +23,11 @@ from identity_access_management_context.domain.value_objects.pkce_challenge impo
 # accidental burst of pairings visible. Revoked, expired and idle tokens free
 # their slot, so this never blocks someone who re-pairs over time.
 MAX_ACTIVE_TOKENS_PER_USER = 5
+
+# A pairing approved from another address than the one that started it is
+# either a script on a remote machine or someone else's request: its token
+# expires soon, so a mistaken approval does not grant the full lifetime.
+OTHER_ADDRESS_TOKEN_LIFETIME = timedelta(hours=24)
 
 
 @dataclass
@@ -51,6 +57,7 @@ class ExtensionPairing:
     denied_at: datetime | None = None
     consumed_at: datetime | None = None
     created_from_ip: str | None = None
+    approved_from_ip: str | None = None
 
     @classmethod
     def create(
@@ -88,10 +95,25 @@ class ExtensionPairing:
         if self.is_expired(now):
             raise ExtensionPairingExpiredError()
 
-    def approve(self, user_id: UUID, now: datetime) -> None:
+    def comes_from(self, ip: str | None) -> bool:
+        """Whether this pairing was started from `ip`. An unknown address never matches."""
+        return self.created_from_ip is not None and ip is not None and self.created_from_ip == ip
+
+    def approve(
+        self, user_id: UUID, now: datetime, approved_from_ip: str | None, other_address_confirmed: bool = False
+    ) -> None:
         self.ensure_resolvable(now)
+        if not self.comes_from(approved_from_ip) and not other_address_confirmed:
+            raise ExtensionPairingFromAnotherAddressError()
         self.approved_at = now
         self.approved_by_user_id = user_id
+        self.approved_from_ip = approved_from_ip
+
+    def token_lifetime(self, configured: timedelta, approved_from_ip: str | None) -> timedelta:
+        """The lifetime of the token this pairing mints once approved from `approved_from_ip`."""
+        if self.comes_from(approved_from_ip):
+            return configured
+        return min(configured, OTHER_ADDRESS_TOKEN_LIFETIME)
 
     def deny(self, now: datetime) -> None:
         self.ensure_resolvable(now)

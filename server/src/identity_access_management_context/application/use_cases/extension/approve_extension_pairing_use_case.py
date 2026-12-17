@@ -67,8 +67,8 @@ class ApproveExtensionPairingUseCase(TracedUseCase):
         # resolved) on the copy just read. The repository call is the one that
         # counts: it succeeds only if the row is still pending at write time,
         # so a denial or a redemption that landed in between is never erased.
-        pairing.approve(user_id, now)
-        if not self.extension_pairing_repository.approve(pairing.id, user_id, now):
+        pairing.approve(user_id, now, command.approved_from_ip, command.other_address_confirmed)
+        if not self.extension_pairing_repository.approve(pairing.id, user_id, now, command.approved_from_ip):
             raise ExtensionPairingAlreadyResolvedError()
 
         ExtensionAuditService.record(
@@ -79,12 +79,15 @@ class ApproveExtensionPairingUseCase(TracedUseCase):
                 pairing_id=pairing.id,
                 device_name=pairing.device_name,
                 created_from_ip=pairing.created_from_ip,
+                approved_from_ip=command.approved_from_ip,
             ),
             actor_user_id=user_id,
             event_data={
                 "pairing_id": str(pairing.id),
                 "device_name": pairing.device_name,
                 "created_from_ip": pairing.created_from_ip,
+                "approved_from_ip": command.approved_from_ip,
+                "from_another_address": not pairing.comes_from(command.approved_from_ip),
             },
         )
 

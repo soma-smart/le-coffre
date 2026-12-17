@@ -9,3 +9,4 @@ class GetExtensionPairingCommand:
 
     user_code: str
     requesting_user: ValidatedUser
+    viewer_ip: str | None

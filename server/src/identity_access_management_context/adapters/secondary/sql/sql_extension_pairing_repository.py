@@ -31,6 +31,7 @@ class SqlExtensionPairingRepository(SQLBaseRepository, ExtensionPairingRepositor
             denied_at=to_naive_utc(pairing.denied_at),
             consumed_at=to_naive_utc(pairing.consumed_at),
             created_from_ip=pairing.created_from_ip,
+            approved_from_ip=pairing.approved_from_ip,
         )
         self._session.add(db_obj)
         self.commit_and_refresh(db_obj)
@@ -41,11 +42,11 @@ class SqlExtensionPairingRepository(SQLBaseRepository, ExtensionPairingRepositor
         row = self._session.exec(statement).first()
         return self._to_entity(row) if row is not None else None
 
-    def approve(self, pairing_id: UUID, user_id: UUID, now: datetime) -> bool:
+    def approve(self, pairing_id: UUID, user_id: UUID, now: datetime, approved_from_ip: str | None = None) -> bool:
         statement = (
             update(ExtensionPairingTable)
             .where(*self._still_pending(pairing_id, now))
-            .values(approved_at=to_naive_utc(now), approved_by_user_id=user_id)
+            .values(approved_at=to_naive_utc(now), approved_by_user_id=user_id, approved_from_ip=approved_from_ip)
         )
         result = self._session.exec(cast(Any, statement))
         self.commit()
@@ -118,4 +119,5 @@ class SqlExtensionPairingRepository(SQLBaseRepository, ExtensionPairingRepositor
             denied_at=as_utc(table.denied_at),
             consumed_at=as_utc(table.consumed_at),
             created_from_ip=table.created_from_ip,
+            approved_from_ip=table.approved_from_ip,
         )

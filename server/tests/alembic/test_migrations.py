@@ -1233,3 +1233,17 @@ def test_idle_clock_migration_dates_every_service_account_token_at_the_upgrade(a
     assert len(service_account_dates) == 2
     assert all(before <= d <= datetime.now(UTC).replace(tzinfo=None) for d in service_account_dates)
     assert [d for kind, d in dates if kind == "user"] == ["2026-11-30 08:00:00"]
+
+
+PAIRING_APPROVAL_ADDRESS_REVISION = "909b091c5c9a"
+
+
+def test_pairing_approval_address_migration_adds_a_nullable_column(alembic_config, temp_database):
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, PAIRING_APPROVAL_ADDRESS_REVISION)
+
+    engine = create_engine(database_url)
+    columns = {column["name"]: column for column in sqlalchemy.inspect(engine).get_columns("ExtensionPairing")}
+    engine.dispose()
+
+    assert columns["approved_from_ip"]["nullable"] is True

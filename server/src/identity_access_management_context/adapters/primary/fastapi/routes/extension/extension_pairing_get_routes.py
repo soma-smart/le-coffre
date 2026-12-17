@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
 from identity_access_management_context.adapters.primary.fastapi.app_dependencies import (
+    get_client_ip,
     get_get_extension_pairing_usecase,
 )
 from identity_access_management_context.application.commands import GetExtensionPairingCommand
@@ -29,6 +30,7 @@ class GetExtensionPairingResponse(BaseModel):
     seconds_left: int = Field(description="Seconds until the request expires, by the server's clock")
     access_lifetime_seconds: int
     created_from_ip: str | None
+    from_viewer_address: bool = Field(description="Whether the request comes from the address viewing it")
     is_resolved: bool
 
 
@@ -41,6 +43,7 @@ class GetExtensionPairingResponse(BaseModel):
 )
 def get_extension_pairing(
     user_code: str = Path(max_length=16),
+    client_ip: str = Depends(get_client_ip),
     current_user: ValidatedUser = Depends(get_current_user),
     usecase: GetExtensionPairingUseCase = Depends(get_get_extension_pairing_usecase),
 ):
@@ -53,13 +56,17 @@ def get_extension_pairing(
     Everything returned except `device_name` is vouched for by the server. `device_name` is
     self-reported by the extension, so the page must present it as untrusted. `created_from_ip`
     matters: a foreign address is what gives away a remote attacker who started the pairing.
+    `from_viewer_address` says whether it is the address the page is viewed from; when it is
+    not, approving needs a confirmation and `access_lifetime_seconds` is at most 24 hours.
 
     Two different clocks travel here, and confusing them misleads the user at the one moment
     consent is given: `expires_at` is when this *request* stops being approvable, minutes away,
     while `access_lifetime_seconds` is how long the credential itself would last.
     """
     try:
-        result = usecase.execute(GetExtensionPairingCommand(user_code=user_code, requesting_user=current_user))
+        result = usecase.execute(
+            GetExtensionPairingCommand(user_code=user_code, requesting_user=current_user, viewer_ip=client_ip)
+        )
         return GetExtensionPairingResponse(
             user_code=result.user_code,
             device_name=result.device_name,
@@ -68,6 +75,7 @@ def get_extension_pairing(
             seconds_left=result.seconds_left,
             access_lifetime_seconds=result.access_lifetime_seconds,
             created_from_ip=result.created_from_ip,
+            from_viewer_address=result.from_viewer_address,
             is_resolved=result.is_resolved,
         )
     except ExtensionPairingNotFoundError as e:

@@ -27,4 +27,6 @@ class ExtensionPairingDetailsResponse:
     #: one: it is what the user is actually consenting to.
     access_lifetime_seconds: int
     created_from_ip: str | None
+    #: Whether the request was started from the address the page is viewed from.
+    from_viewer_address: bool
     is_resolved: bool

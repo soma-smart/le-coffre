@@ -11,7 +11,7 @@ class ExtensionPairingRepository(Protocol):
 
     def get_by_user_code(self, user_code: PairingUserCode) -> ExtensionPairing | None: ...
 
-    def approve(self, pairing_id: UUID, user_id: UUID, now: datetime) -> bool:
+    def approve(self, pairing_id: UUID, user_id: UUID, now: datetime, approved_from_ip: str | None = None) -> bool:
         """Bind a still-pending pairing to a user. Returns False if it no longer is.
 
         Every state transition on a pairing is one conditional UPDATE whose

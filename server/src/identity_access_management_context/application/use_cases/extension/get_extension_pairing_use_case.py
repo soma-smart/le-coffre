@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from identity_access_management_context.application.commands import GetExtensionPairingCommand
 from identity_access_management_context.application.gateways import ExtensionPairingRepository
 from identity_access_management_context.application.responses import ExtensionPairingDetailsResponse
@@ -38,7 +40,12 @@ class GetExtensionPairingUseCase(TracedUseCase):
             created_at=pairing.created_at,
             expires_at=pairing.expires_at,
             seconds_left=max(0, int((pairing.expires_at - now).total_seconds())),
-            access_lifetime_seconds=self.token_lifetime_seconds,
+            access_lifetime_seconds=int(
+                pairing.token_lifetime(
+                    timedelta(seconds=self.token_lifetime_seconds), command.viewer_ip
+                ).total_seconds()
+            ),
             created_from_ip=pairing.created_from_ip,
+            from_viewer_address=pairing.comes_from(command.viewer_ip),
             is_resolved=pairing.is_resolved(),
         )
