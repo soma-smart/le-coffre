@@ -200,7 +200,7 @@ class OAuth2SsoGateway(SsoGateway):
 
     @staticmethod
     def _check_id_token(token: dict[str, Any], client_id: str, nonce: str) -> str:
-        """The ID token's subject. Refuse a token issued to another client, expired, or for another browser's login."""
+        """The ID token's subject. Refuse a token issued to another client, not valid now, or for another login."""
         id_token = token.get("id_token")
         if not id_token:
             raise InvalidSsoCodeException("The SSO provider returned no ID token")
@@ -208,7 +208,7 @@ class OAuth2SsoGateway(SsoGateway):
         try:
             claims = jwt.decode(
                 id_token,
-                options={"verify_signature": False, "verify_exp": True, "require": ["exp", "sub"]},
+                options={"verify_signature": False, "verify_exp": True, "verify_nbf": True, "require": ["exp", "sub"]},
                 leeway=_ID_TOKEN_CLOCK_SKEW_SECONDS,
             )
         except jwt.PyJWTError as e:
