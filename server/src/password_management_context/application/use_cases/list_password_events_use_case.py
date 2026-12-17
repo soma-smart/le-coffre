@@ -63,7 +63,8 @@ class ListPasswordEventsUseCase(TracedUseCase):
         requester_id = command.requesting_user.user_id
         all_permissions = self.password_permissions_repository.list_all_permissions_for(command.password_id)
         is_admin = AdminPermissionChecker.is_admin(command.requesting_user)
-        if not is_admin and not self._principal_has_access_through_groups(requester_id, all_permissions):
+        its_groups = set() if is_admin else self.group_access_gateway.groups_among(requester_id, all_permissions.keys())
+        if not is_admin and not self._has_live_access(its_groups, all_permissions):
             raise PasswordAccessDeniedError(requester_id, command.password_id)
 
         self.password_vault_access_gateway.ensure_vault_is_unlocked()
@@ -76,8 +77,8 @@ class ListPasswordEventsUseCase(TracedUseCase):
         )
 
         owner_group_id = next((group_id for group_id, access in all_permissions.items() if access.is_owner), None)
-        if not is_admin and not (owner_group_id is not None and self._belongs_to(requester_id, owner_group_id)):
-            events = self._concerning(requester_id, events)
+        if not is_admin and owner_group_id not in its_groups:
+            events = self._concerning(requester_id, its_groups, events)
 
         actors: dict[UUID, EventActor | None] = {}
 
@@ -123,38 +124,24 @@ class ListPasswordEventsUseCase(TracedUseCase):
 
         return ListPasswordEventsResponse(events=event_items)
 
-    def _concerning(self, principal_id: UUID, events: list[dict]) -> list[dict]:
+    def _concerning(self, principal_id: UUID, its_groups: set[UUID], events: list[dict]) -> list[dict]:
         """The events this principal took part in, or that shared the password with one of its groups."""
-        belongs: dict[str, bool] = {}
 
-        def in_its_group(group_id: str) -> bool:
-            if group_id not in belongs:
-                belongs[group_id] = self._belongs_to(principal_id, UUID(group_id))
-            return belongs[group_id]
+        def share_groups(event: dict) -> set[UUID]:
+            return {UUID(value) for key in _SHARE_GROUP_KEYS if isinstance(value := event["event_data"].get(key), str)}
 
+        # A group no longer shared with is no longer among the permissions: one more lookup covers them all.
+        unknown = {group_id for event in events for group_id in share_groups(event)} - its_groups
+        its_groups = its_groups | self.group_access_gateway.groups_among(principal_id, unknown)
         return [
             event
             for event in events
-            if str(event["actor_principal_id"]) == str(principal_id)
-            or any(
-                isinstance(event["event_data"].get(key), str) and in_its_group(event["event_data"][key])
-                for key in _SHARE_GROUP_KEYS
-            )
+            if str(event["actor_principal_id"]) == str(principal_id) or share_groups(event) & its_groups
         ]
 
-    def _principal_has_access_through_groups(self, principal_id: UUID, all_permissions: GroupPermissions) -> bool:
+    def _has_live_access(self, its_groups: set[UUID], all_permissions: GroupPermissions) -> bool:
+        # The history names who reached the password and when it was shared,
+        # so it has to lapse with the access it documents. Keeping it open
+        # once the share expired would make the revocation only partial.
         now = self.time_gateway.get_current_time()
-
-        for group_id, access in all_permissions.items():
-            # The history names who reached the password and when it was shared,
-            # so it has to lapse with the access it documents. Keeping it open
-            # once the share expired would make the revocation only partial.
-            if access.grants_read(now) and self._belongs_to(principal_id, group_id):
-                return True
-
-        return False
-
-    def _belongs_to(self, principal_id: UUID, group_id: UUID) -> bool:
-        return self.group_access_gateway.is_principal_owner_of_group(
-            principal_id, group_id
-        ) or self.group_access_gateway.is_principal_member_of_group(principal_id, group_id)
+        return any(access.grants_read(now) for group_id, access in all_permissions.items() if group_id in its_groups)

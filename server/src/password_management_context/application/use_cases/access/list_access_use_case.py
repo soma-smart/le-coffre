@@ -7,9 +7,6 @@ from password_management_context.application.gateways import (
     PasswordPermissionsRepository,
     PasswordRepository,
 )
-from password_management_context.application.gateways.password_permissions_repository import (
-    GroupPermissions,
-)
 from password_management_context.application.responses import (
     GroupAccessResponse,
     ListAccessResponse,
@@ -22,6 +19,7 @@ from password_management_context.domain.exceptions import (
 from password_management_context.domain.value_objects import AccessRole, PasswordPermission
 from shared_kernel.application.gateways.time_gateway import TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
+from shared_kernel.domain.services import AdminPermissionChecker
 
 
 class ListAccessUseCase(TracedUseCase):
@@ -32,7 +30,7 @@ class ListAccessUseCase(TracedUseCase):
     may *read* the password must not use this list as-is. That is what
     PasswordGroupAccess.grants_read is for.
 
-    Only the owner group sees every access. A recipient of a share sees the
+    The owner group and administrators see every access. A recipient of a share sees the
     owners of the owner group, whom to ask, and its own groups: not the other
     shares nor the owner group's members.
     """
@@ -67,17 +65,19 @@ class ListAccessUseCase(TracedUseCase):
 
         permissions = self.password_permissions_repository.list_all_permissions_for(command.password_id)
 
-        if not self._principal_has_access_through_groups(command.requester_id, permissions, now):
-            raise PasswordAccessDeniedError(command.requester_id, command.password_id)
+        requester_id = command.requesting_user.user_id
+        its_groups = self.group_access_gateway.groups_among(requester_id, permissions.keys())
+        if not any(access.grants_read(now) for group_id, access in permissions.items() if group_id in its_groups):
+            raise PasswordAccessDeniedError(requester_id, command.password_id)
 
         owner_group_id = next((group_id for group_id, access in permissions.items() if access.is_owner), None)
-        whole_view = owner_group_id is not None and self._belongs_to(command.requester_id, owner_group_id)
+        whole_view = AdminPermissionChecker.is_admin(command.requesting_user) or owner_group_id in its_groups
 
         user_accesses: list[UserAccessResponse] = []
         group_accesses: list[GroupAccessResponse] = []
 
         for group_id, access in permissions.items():
-            if not whole_view and group_id != owner_group_id and not self._belongs_to(command.requester_id, group_id):
+            if not whole_view and group_id != owner_group_id and group_id not in its_groups:
                 continue
             group_role = AccessRole.OWNER if access.is_owner else AccessRole.MEMBER
 
@@ -135,18 +135,3 @@ class ListAccessUseCase(TracedUseCase):
             permissions=permissions,
             expires_at=expires_at,
         )
-
-    def _principal_has_access_through_groups(
-        self, principal_id: UUID, permissions: GroupPermissions, now: datetime
-    ) -> bool:
-        """Check if a principal still has live access to the password through any of its groups"""
-        for group_id, access in permissions.items():
-            if access.grants_read(now) and self._belongs_to(principal_id, group_id):
-                return True
-
-        return False
-
-    def _belongs_to(self, principal_id: UUID, group_id: UUID) -> bool:
-        return self.group_access_gateway.is_principal_owner_of_group(
-            principal_id, group_id
-        ) or self.group_access_gateway.is_principal_member_of_group(principal_id, group_id)

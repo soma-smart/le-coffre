@@ -617,8 +617,9 @@ export const updateShareExpirationPasswordsPasswordIdShareGroupIdPatch = <ThrowO
  * - **Authentication**: Requires authentication via access_token cookie
  *
  * Returns a list of users with their permissions and ownership status.
- * The owner group sees every access. A group the password is shared with sees
- * the owners of the owner group and its own groups, not the other shares.
+ * The owner group and administrators see every access. A group the password is
+ * shared with sees the owners of the owner group and its own groups, not the
+ * other shares.
  *
  * Shares that have already expired are still listed, carrying a past
  * **expires_at**, so their owner can see them and extend them.
