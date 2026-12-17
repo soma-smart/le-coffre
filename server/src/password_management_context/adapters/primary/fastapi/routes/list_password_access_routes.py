@@ -71,10 +71,11 @@ def list_password_access(
     List all users who have access to a specific password.
 
     - **password_id**: UUID of the password to query access for
-    - **Authentication**: Requires authentication via access_token cookie (owner only)
+    - **Authentication**: Requires authentication via access_token cookie
 
     Returns a list of users with their permissions and ownership status.
-    Only the owner of the password can list who has access to it.
+    The owner group sees every access. A group the password is shared with sees
+    the owners of the owner group and its own groups, not the other shares.
 
     Shares that have already expired are still listed, carrying a past
     **expires_at**, so their owner can see them and extend them.

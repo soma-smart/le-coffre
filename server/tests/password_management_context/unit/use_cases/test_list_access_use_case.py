@@ -191,3 +191,57 @@ def test_given_requester_without_access_when_listing_access_should_raise_access_
     outsider = UUID("99999999-9999-9999-9999-999999999999")
     with pytest.raises(PasswordAccessDeniedError):
         use_case.execute(ListAccessCommand(requester_id=outsider, password_id=password.id))
+
+
+# ── A recipient of a share ───────────────────────────────────────────
+
+OWNER_GROUP_MEMBER_ID = UUID("33333333-3333-3333-3333-333333333333")
+SHARED_GROUP_OWNER_ID = UUID("44444444-4444-4444-4444-444444444444")
+RECIPIENT_ID = UUID("55555555-5555-5555-5555-555555555555")
+OTHER_GROUP_ID = UUID("66666666-6666-6666-6666-666666666666")
+OTHER_RECIPIENT_ID = UUID("77777777-7777-7777-7777-777777777777")
+
+
+@pytest.fixture
+def shared_twice(
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    password: Password,
+) -> Password:
+    password_permissions_repository.set_owner(OWNER_GROUP_ID, password.id)
+    group_access_gateway.set_group_owner(OWNER_GROUP_ID, OWNER_USER_ID)
+    group_access_gateway.add_group_member(OWNER_GROUP_ID, OWNER_GROUP_MEMBER_ID)
+    password_permissions_repository.grant_access(SHARED_GROUP_ID, password.id, PasswordPermission.READ)
+    group_access_gateway.set_group_owner(SHARED_GROUP_ID, SHARED_GROUP_OWNER_ID)
+    group_access_gateway.add_group_member(SHARED_GROUP_ID, RECIPIENT_ID)
+    password_permissions_repository.grant_access(OTHER_GROUP_ID, password.id, PasswordPermission.READ)
+    group_access_gateway.add_group_member(OTHER_GROUP_ID, OTHER_RECIPIENT_ID)
+    return password
+
+
+def _links(response: ListAccessResponse) -> set[tuple[UUID, UUID]]:
+    return {(link.principal_id, link.group_id) for link in response.user_accesses}
+
+
+def test_given_a_recipient_when_listing_access_then_only_the_owners_and_its_own_groups_are_shown(
+    use_case: ListAccessUseCase, shared_twice: Password
+):
+    response = use_case.execute(ListAccessCommand(requester_id=RECIPIENT_ID, password_id=shared_twice.id))
+
+    assert {group.group_id for group in response.group_accesses} == {OWNER_GROUP_ID, SHARED_GROUP_ID}
+    assert _links(response) == {
+        (OWNER_USER_ID, OWNER_GROUP_ID),
+        (SHARED_GROUP_OWNER_ID, SHARED_GROUP_ID),
+        (RECIPIENT_ID, SHARED_GROUP_ID),
+    }
+
+
+@pytest.mark.parametrize("requester_id", [OWNER_USER_ID, OWNER_GROUP_MEMBER_ID], ids=["owner", "member"])
+def test_given_someone_of_the_owner_group_when_listing_access_then_every_access_is_shown(
+    use_case: ListAccessUseCase, shared_twice: Password, requester_id: UUID
+):
+    response = use_case.execute(ListAccessCommand(requester_id=requester_id, password_id=shared_twice.id))
+
+    assert {group.group_id for group in response.group_accesses} == {OWNER_GROUP_ID, SHARED_GROUP_ID, OTHER_GROUP_ID}
+    assert (OWNER_GROUP_MEMBER_ID, OWNER_GROUP_ID) in _links(response)
+    assert (OTHER_RECIPIENT_ID, OTHER_GROUP_ID) in _links(response)
