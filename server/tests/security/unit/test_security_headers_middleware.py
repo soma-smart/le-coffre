@@ -28,6 +28,7 @@ def test_given_response_when_dispatching_should_add_browser_security_headers():
     assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert response.headers["Permissions-Policy"] == "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
     assert response.headers["X-XSS-Protection"] == "0"
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 def test_given_openapi_endpoint_when_dispatching_should_omit_csp_but_keep_other_headers():

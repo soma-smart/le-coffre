@@ -39,6 +39,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
         )
         response.headers.setdefault("X-XSS-Protection", "0")
+        # Every answer depends on who asks or on the vault's state, and some carry secrets.
+        response.headers.setdefault("Cache-Control", "no-store")
         return response
 
 
