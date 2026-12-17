@@ -97,15 +97,7 @@ class SsoLoginUseCase(TracedUseCase):
         credential = SSOCredential(
             provider=sso_user_from_provider.sso_provider, subject=sso_user_from_provider.sso_user_id
         )
-        try:
-            linked_user = self._sso_authenticator.authenticate(credential)
-        except UnknownCredentialError:
-            linked_user = None
-        except OrphanedCredentialError as error:
-            raise RuntimeError("User should exist at this point, but was not found in UserRepository") from error
-        if linked_user is not None and not isinstance(linked_user, User):
-            # Only users open a session.
-            raise RuntimeError("This SSO subject is linked to a principal that is not a user")
+        linked_user = self._linked_user(credential)
 
         if linked_user is None:
             # A first login creates the account from the email: the provider must vouch for it.
@@ -113,7 +105,9 @@ class SsoLoginUseCase(TracedUseCase):
             email_verified = sso_user_from_provider.email_verified
             if email_verified is None:
                 email_verified = not await self._sso_gateway.publishes_email_verified(sso_config)
-            if not email_verified:
+                # Another login of the same person may have linked the account meanwhile.
+                linked_user = self._linked_user(credential)
+            if linked_user is None and not email_verified:
                 raise SsoEmailNotVerifiedException(EmailAddress(sso_user_from_provider.email).value)
 
         def _resolve_user():
@@ -202,3 +196,15 @@ class SsoLoginUseCase(TracedUseCase):
             display_name=display_name,
             is_new_user=is_new_user,
         )
+
+    def _linked_user(self, credential: SSOCredential) -> User | None:
+        try:
+            linked_user = self._sso_authenticator.authenticate(credential)
+        except UnknownCredentialError:
+            return None
+        except OrphanedCredentialError as error:
+            raise RuntimeError("User should exist at this point, but was not found in UserRepository") from error
+        if linked_user is not None and not isinstance(linked_user, User):
+            # Only users open a session.
+            raise RuntimeError("This SSO subject is linked to a principal that is not a user")
+        return linked_user
