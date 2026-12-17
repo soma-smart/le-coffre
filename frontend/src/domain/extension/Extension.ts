@@ -40,6 +40,12 @@ export interface ExtensionPairingDetails {
    * away a remote attacker who started it.
    */
   createdFromIp: string | null
+  /**
+   * Whether the request comes from the address this page is viewed from. When
+   * it does not, approving needs the user to confirm they started it on
+   * another machine, and `accessLifetimeSeconds` is shortened.
+   */
+  fromViewerAddress: boolean
   /** Already approved or denied. The page must not offer to decide again. */
   isResolved: boolean
 }

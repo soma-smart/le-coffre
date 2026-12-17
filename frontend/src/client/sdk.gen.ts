@@ -1434,6 +1434,8 @@ export const exchangeExtensionDeviceExtensionDeviceExchangePost = <ThrowOnError 
  * Everything returned except `device_name` is vouched for by the server. `device_name` is
  * self-reported by the extension, so the page must present it as untrusted. `created_from_ip`
  * matters: a foreign address is what gives away a remote attacker who started the pairing.
+ * `from_viewer_address` says whether it is the address the page is viewed from; when it is
+ * not, approving needs a confirmation and `access_lifetime_seconds` is at most 24 hours.
  *
  * Two different clocks travel here, and confusing them misleads the user at the one moment
  * consent is given: `expires_at` is when this *request* stops being approvable, minutes away,
@@ -1455,7 +1457,11 @@ export const getExtensionPairingExtensionPairingUserCodeGet = <ThrowOnError exte
  * Approve a pairing, binding it to the signed in account.
  *
  * - **user_code**: the code the user matched against their extension
+ * - **confirm_other_address**: the user started the request on another machine
  * - **Authentication**: requires authentication via access_token cookie
+ *
+ * A request started from another address than the approver's needs `confirm_other_address`,
+ * and answers 428 without it. Its token then lasts at most 24 hours.
  *
  * No credential is issued here. The token is minted when the extension redeems the pairing,
  * so its plaintext never waits anywhere for the extension to collect it.
@@ -1467,7 +1473,11 @@ export const approveExtensionPairingExtensionPairingUserCodeApprovePost = <Throw
             type: 'apiKey'
         }],
     url: '/extension/pairing/{user_code}/approve',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

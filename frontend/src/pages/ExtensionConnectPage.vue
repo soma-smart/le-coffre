@@ -4,7 +4,11 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import type { ExtensionPairingDetails } from '@/domain/extension/Extension'
-import { ExtensionDomainError, TooManyConnectedExtensionsError } from '@/domain/extension/errors'
+import {
+  ExtensionDomainError,
+  PairingFromAnotherAddressError,
+  TooManyConnectedExtensionsError,
+} from '@/domain/extension/errors'
 import { useContainer } from '@/plugins/container'
 import BlankLayout from '../layouts/BlankLayout.vue'
 
@@ -26,6 +30,12 @@ const lookingUp = ref(false)
 const pairing = ref<ExtensionPairingDetails | null>(null)
 const submitting = ref(false)
 const outcome = ref<'approved' | 'denied' | null>(null)
+// A request from another address may be a script the user runs elsewhere, or
+// someone else's: approving it needs the user to say it is theirs.
+const otherAddressConfirmed = ref(false)
+const needsConfirmation = computed(
+  () => pairing.value !== null && !pairing.value.fromViewerAddress && !otherAddressConfirmed.value,
+)
 
 // Ticks the countdown below. A deadline the user cannot see is one they can
 // only discover by having Approve fail. The deadline itself is anchored on
@@ -112,11 +122,25 @@ async function approve() {
   if (!pairing.value) return
   submitting.value = true
   try {
-    await extensions.approvePairing.execute({ userCode: pairing.value.userCode })
+    await extensions.approvePairing.execute({
+      userCode: pairing.value.userCode,
+      confirmOtherAddress: otherAddressConfirmed.value,
+    })
     outcome.value = 'approved'
     status.value = 'done'
   } catch (error) {
-    if (error instanceof TooManyConnectedExtensionsError) {
+    if (error instanceof PairingFromAnotherAddressError) {
+      // The address changed since the page loaded: reload so the warning shows.
+      pairing.value = await extensions.getPairing
+        .execute({ userCode: pairing.value.userCode })
+        .catch(() => pairing.value)
+      toast.add({
+        severity: 'warn',
+        summary: t('pages.extensionConnect.otherAddressSummary'),
+        detail: error.message,
+        life: 6000,
+      })
+    } else if (error instanceof TooManyConnectedExtensionsError) {
       toast.add({
         severity: 'warn',
         summary: t('pages.extensionConnect.tooManySummary'),
@@ -333,6 +357,31 @@ async function deny() {
               </i18n-t>
             </Message>
 
+            <p
+              v-if="pairing.fromViewerAddress"
+              class="text-sm text-surface-500"
+              data-testid="same-address"
+            >
+              {{ t('pages.extensionConnect.sameAddress') }}
+            </p>
+            <Message v-else severity="error" :closable="false" data-testid="other-address-warning">
+              <p v-if="pairing.createdFromIp">
+                {{ t('pages.extensionConnect.otherAddress', { address: pairing.createdFromIp }) }}
+              </p>
+              <p v-else>{{ t('pages.extensionConnect.unknownAddress') }}</p>
+              <div class="mt-3 flex items-center gap-2">
+                <Checkbox
+                  v-model="otherAddressConfirmed"
+                  input-id="other-address-confirmed"
+                  binary
+                  data-testid="other-address-confirm"
+                />
+                <label for="other-address-confirmed">{{
+                  t('pages.extensionConnect.otherAddressConfirm')
+                }}</label>
+              </div>
+            </Message>
+
             <Message severity="warn" :closable="false" data-testid="phishing-warning">
               {{ t('pages.extensionConnect.decisionWarning') }}
             </Message>
@@ -349,7 +398,7 @@ async function deny() {
               <Button
                 :label="t('pages.extensionConnect.approve')"
                 :loading="submitting"
-                :disabled="hasExpired"
+                :disabled="hasExpired || needsConfirmation"
                 data-testid="approve-button"
                 @click="approve"
               />
