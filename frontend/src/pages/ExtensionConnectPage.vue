@@ -33,8 +33,13 @@ const outcome = ref<'approved' | 'denied' | null>(null)
 // A request from another address may be a script the user runs elsewhere, or
 // someone else's: approving it needs the user to say it is theirs.
 const otherAddressConfirmed = ref(false)
+// Set by a refusal for want of that confirmation, which no reload overrides.
+const confirmationRequired = ref(false)
+const fromViewerAddress = computed(
+  () => pairing.value?.fromViewerAddress === true && !confirmationRequired.value,
+)
 const needsConfirmation = computed(
-  () => pairing.value !== null && !pairing.value.fromViewerAddress && !otherAddressConfirmed.value,
+  () => pairing.value !== null && !fromViewerAddress.value && !otherAddressConfirmed.value,
 )
 
 // Ticks the countdown below. A deadline the user cannot see is one they can
@@ -84,7 +89,10 @@ const requestedAgo = computed(() => {
  * consent.
  */
 const accessLifetimeLabel = computed(() => {
-  const seconds = pairing.value?.accessLifetimeSeconds ?? 0
+  const seconds =
+    (fromViewerAddress.value
+      ? pairing.value?.accessLifetimeSeconds
+      : pairing.value?.otherAddressAccessLifetimeSeconds) ?? 0
   const days = Math.round(seconds / 86400)
   if (days >= 1) return t('pages.extensionConnect.lifetimeDays', { count: days }, days)
   const hours = Math.round(seconds / 3600)
@@ -130,7 +138,8 @@ async function approve() {
     status.value = 'done'
   } catch (error) {
     if (error instanceof PairingFromAnotherAddressError) {
-      // The address changed since the page loaded: reload so the warning shows.
+      // The address changed since the page loaded: reload its other details.
+      confirmationRequired.value = true
       pairing.value = await extensions.getPairing
         .execute({ userCode: pairing.value.userCode })
         .catch(() => pairing.value)
@@ -357,11 +366,7 @@ async function deny() {
               </i18n-t>
             </Message>
 
-            <p
-              v-if="pairing.fromViewerAddress"
-              class="text-sm text-surface-500"
-              data-testid="same-address"
-            >
+            <p v-if="fromViewerAddress" class="text-sm text-surface-500" data-testid="same-address">
               {{ t('pages.extensionConnect.sameAddress') }}
             </p>
             <Message v-else severity="error" :closable="false" data-testid="other-address-warning">

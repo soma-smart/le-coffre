@@ -28,6 +28,7 @@ function seededGateway(overrides = {}) {
     expiresAt: new Date(NOW.getTime() + 300_000),
     secondsLeft: 300,
     accessLifetimeSeconds: 30 * 86400,
+    otherAddressAccessLifetimeSeconds: 86400,
     createdFromIp: '203.0.113.5',
     fromViewerAddress: true,
     isResolved: false,
@@ -308,6 +309,21 @@ describe('ExtensionConnectPage', () => {
 
       expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn' }))
       expect(wrapper.find('[data-testid="other-address-warning"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="approve-button"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('should keep asking for the confirmation after a refusal, whatever the reload says', async () => {
+      // The reload may fail, or leave the server by another address than the approval did.
+      const gateway = seededGateway()
+      const wrapper = await mountAtDecision(gateway)
+      gateway.failWith(new PairingFromAnotherAddressError())
+
+      await wrapper.find('[data-testid="approve-button"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="other-address-warning"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="same-address"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Access lasts 1 day')
       expect(wrapper.find('[data-testid="approve-button"]').attributes('disabled')).toBeDefined()
     })
   })

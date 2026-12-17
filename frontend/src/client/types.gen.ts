@@ -534,6 +534,12 @@ export type GetExtensionPairingResponse = {
      */
     access_lifetime_seconds: number;
     /**
+     * Other Address Access Lifetime Seconds
+     *
+     * How long the access lasts once approved with the other-address confirmation
+     */
+    other_address_access_lifetime_seconds: number;
+    /**
      * Created From Ip
      */
     created_from_ip: string | null;

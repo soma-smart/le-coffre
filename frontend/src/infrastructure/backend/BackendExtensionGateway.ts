@@ -43,6 +43,7 @@ export class BackendExtensionGateway implements ExtensionGateway {
       expiresAt: new Date(response.data.expires_at),
       secondsLeft: response.data.seconds_left,
       accessLifetimeSeconds: response.data.access_lifetime_seconds,
+      otherAddressAccessLifetimeSeconds: response.data.other_address_access_lifetime_seconds,
       createdFromIp: response.data.created_from_ip ?? null,
       fromViewerAddress: response.data.from_viewer_address,
       isResolved: response.data.is_resolved,

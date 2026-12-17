@@ -35,6 +35,8 @@ export interface ExtensionPairingDetails {
   secondsLeft: number
   /** How long the credential itself would last, which is what is consented to. */
   accessLifetimeSeconds: number
+  /** How long it lasts once approved with the other-address confirmation, wherever from. */
+  otherAddressAccessLifetimeSeconds: number
   /**
    * The address the pairing was requested from. A foreign one is what gives
    * away a remote attacker who started it.

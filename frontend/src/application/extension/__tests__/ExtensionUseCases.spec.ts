@@ -24,6 +24,7 @@ function pairing(overrides: Partial<Parameters<InMemoryExtensionGateway['seedPai
     expiresAt: new Date(NOW.getTime() + 300_000),
     secondsLeft: 300,
     accessLifetimeSeconds: 30 * 86400,
+    otherAddressAccessLifetimeSeconds: 86400,
     createdFromIp: '203.0.113.5',
     fromViewerAddress: true,
     isResolved: false,
