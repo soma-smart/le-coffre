@@ -167,7 +167,8 @@ function basicToUser(dto: GetUserResponse): User {
     username: dto.username,
     email: dto.email,
     name: dto.name,
-    roles: dto.roles ?? [],
+    // A lookup by id leaves roles out: administrators read them from the list.
+    roles: [],
     personalGroupId: null,
     isSso: false,
   }
