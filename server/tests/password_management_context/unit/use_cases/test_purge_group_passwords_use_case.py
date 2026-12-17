@@ -136,20 +136,22 @@ def test_given_a_group_without_passwords_when_purging_then_nothing_happens(use_c
     assert password_event_repository.events == []
 
 
-def test_given_recording_a_deletion_failed_when_purging_again_then_every_deletion_is_recorded(
+def test_given_recording_a_deletion_failed_when_purging_again_then_every_deletion_is_recorded_once(
     use_case, owned, password_event_repository, monkeypatch
 ):
-    password_id = owned(GROUP_ID)
+    first, second = owned(GROUP_ID), owned(GROUP_ID)
     append_event = password_event_repository.append_event
 
-    def failing_append(**kwargs):
-        raise RuntimeError("storage hiccup")
+    def failing_on_the_second(**kwargs):
+        if password_event_repository.events:
+            raise RuntimeError("storage hiccup")
+        append_event(**kwargs)
 
-    monkeypatch.setattr(password_event_repository, "append_event", failing_append)
+    monkeypatch.setattr(password_event_repository, "append_event", failing_on_the_second)
     with pytest.raises(RuntimeError):
         _purge(use_case)
     monkeypatch.setattr(password_event_repository, "append_event", append_event)
 
     _purge(use_case)
 
-    assert [event["password_id"] for event in password_event_repository.events] == [password_id]
+    assert sorted(event["password_id"] for event in password_event_repository.events) == sorted([first, second])
