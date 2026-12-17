@@ -400,10 +400,11 @@ async def test_the_provider_s_email_verification_is_read_from_its_user_info(sso_
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(True, True), ("true", True), ("TRUE", True), (False, False), ("false", False), ("yes", False), (None, None)],
+    [(True, True), ("true", True), ("TRUE", True), (False, False), ("false", False), ("yes", False), (None, False)],
 )
-def test_a_provider_sending_the_verification_as_text_is_understood(value, expected):
-    user_info = {"email": "ann@example.com"} | ({} if value is None else {"email_verified": value})
+def test_a_verification_sent_as_text_or_null_is_understood(value, expected):
+    """A null claim is not an absent one: only an absent claim leaves the decision to the discovery document."""
+    user_info = {"email": "ann@example.com", "email_verified": value}
 
     assert OAuth2SsoGateway._extract_email_verified(user_info) is expected
 
