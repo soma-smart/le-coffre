@@ -1,6 +1,9 @@
 """What the API discloses: to whom, in which error, and for how long it may be kept."""
 
+from fastapi.testclient import TestClient
+
 from main import app
+from shared_kernel.adapters.primary.dependencies import get_current_user
 from vault_management_context.adapters.primary.fastapi.app_dependencies import get_vault_status_usecase
 
 USER_PASSWORD = "SecurePassword123!"
@@ -119,3 +122,42 @@ def test_a_vault_status_failure_does_not_tell_its_cause(unauthenticated_client):
 
     assert response.status_code == 500
     assert "postgres" not in response.text
+
+
+def test_a_request_refused_before_reaching_a_route_carries_the_same_headers(authenticated_admin_client):
+    authenticated_admin_client.disable_auto_csrf()
+    try:
+        refused = authenticated_admin_client.post("/api/groups/", json={"name": "No token"})
+    finally:
+        authenticated_admin_client.enable_auto_csrf()
+
+    assert refused.status_code == 403, refused.text
+    assert refused.headers["Cache-Control"] == "no-store"
+    assert refused.headers["X-Frame-Options"] == "DENY"
+
+
+def test_a_request_during_startup_carries_the_same_headers(unauthenticated_client):
+    app.state.ready = False
+    try:
+        starting = unauthenticated_client.get("/api/vault/status")
+    finally:
+        app.state.ready = True
+
+    assert starting.status_code == 503
+    assert starting.headers["Cache-Control"] == "no-store"
+
+
+def test_an_unhandled_error_carries_the_same_headers(database, env_vars):
+    def failing_user():
+        raise RuntimeError("boom")
+
+    app.dependency_overrides[get_current_user] = failing_user
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            app.state.ready = True
+            failed = client.get("/api/users/me")
+    finally:
+        app.dependency_overrides.pop(get_current_user)
+
+    assert failed.status_code == 500
+    assert failed.headers["Cache-Control"] == "no-store"
