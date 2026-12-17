@@ -80,6 +80,26 @@ def resolve_client_ip(
     hops: int,
 ) -> str:
     """Return the caller's client IP, honoring XFF only for trusted peers."""
+    return _resolve(request, trusted_proxies, hops)[0]
+
+
+def resolve_distinct_client_ip(
+    request: _HasClientAndHeaders,
+    *,
+    trusted_proxies: Container[str],
+    hops: int,
+) -> str | None:
+    """The caller's IP, or None when it is a fallback that many clients share.
+
+    For comparing the addresses of two requests: a shared fallback, such as a
+    proxy's own address, would make strangers match.
+    """
+    ip, distinct = _resolve(request, trusted_proxies, hops)
+    return ip if distinct else None
+
+
+def _resolve(request: _HasClientAndHeaders, trusted_proxies: Container[str], hops: int) -> tuple[str, bool]:
+    """The caller's IP, and whether it tells this client apart from others."""
     client = getattr(request, "client", None)
     peer = getattr(client, "host", None)
     if peer is None:
@@ -93,30 +113,36 @@ def resolve_client_ip(
                 "Subsequent occurrences suppressed for the life of this process."
             )
             _missing_peer_warned = True
-        peer = "unknown"
+        return "unknown", False
 
     raw = request.headers.get("X-Forwarded-For", "")
     entries = [p.strip() for p in raw.split(",") if p.strip()]
 
     if peer not in trusted_proxies:
-        _warn_if_proxy_is_untrusted(peer, entries)
-        return peer
+        forgotten_proxy = _is_forgotten_proxy(peer, entries)
+        _warn_if_proxy_is_untrusted(peer, forgotten_proxy)
+        return peer, not forgotten_proxy
     if hops <= 0 or len(entries) < hops:
-        return peer
-    return entries[-hops]
+        return peer, False
+    return entries[-hops], _parse_ip(entries[-hops]) is not None
 
 
-def _warn_if_proxy_is_untrusted(peer: str, entries: list[str]) -> None:
-    """Warn once when a private peer forwards someone else: a proxy left out of the trusted list.
+def _is_forgotten_proxy(peer: str, entries: list[str]) -> bool:
+    """Whether a private peer forwards someone else: a proxy left out of the trusted list.
 
     A public peer is a client that may forge the header, and a peer equal to
     the last entry was already rewritten by uvicorn's own proxy handling.
     """
-    global _untrusted_proxy_warned
-    if _untrusted_proxy_warned or not entries or entries[-1] == peer:
-        return
+    if not entries or entries[-1] == peer:
+        return False
     address = _parse_ip(peer)
-    if address is None or not address.is_private:
+    return address is not None and address.is_private
+
+
+def _warn_if_proxy_is_untrusted(peer: str, forgotten_proxy: bool) -> None:
+    """Warn once about a proxy left out of the trusted list."""
+    global _untrusted_proxy_warned
+    if _untrusted_proxy_warned or not forgotten_proxy:
         return
     logger.warning(
         "resolve_client_ip: %s forwards X-Forwarded-For but is not a trusted proxy, so every client behind it "

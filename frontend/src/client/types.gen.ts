@@ -98,6 +98,16 @@ export type AdminLoginResponse = {
 };
 
 /**
+ * ApproveExtensionPairingRequest
+ */
+export type ApproveExtensionPairingRequest = {
+    /**
+     * Confirm Other Address
+     */
+    confirm_other_address?: boolean;
+};
+
+/**
  * ConfigureSsoProviderRequest
  *
  * Configure SSO provider with OpenID Connect auto-discovery.
@@ -524,9 +534,21 @@ export type GetExtensionPairingResponse = {
      */
     access_lifetime_seconds: number;
     /**
+     * Other Address Access Lifetime Seconds
+     *
+     * How long the access lasts once approved with the other-address confirmation
+     */
+    other_address_access_lifetime_seconds: number;
+    /**
      * Created From Ip
      */
     created_from_ip: string | null;
+    /**
+     * From Viewer Address
+     *
+     * Whether the request comes from the address viewing it
+     */
+    from_viewer_address: boolean;
     /**
      * Is Resolved
      */
@@ -3636,7 +3658,10 @@ export type GetExtensionPairingExtensionPairingUserCodeGetResponses = {
 export type GetExtensionPairingExtensionPairingUserCodeGetResponse = GetExtensionPairingExtensionPairingUserCodeGetResponses[keyof GetExtensionPairingExtensionPairingUserCodeGetResponses];
 
 export type ApproveExtensionPairingExtensionPairingUserCodeApprovePostData = {
-    body?: never;
+    /**
+     * Request Body
+     */
+    body?: ApproveExtensionPairingRequest | null;
     path: {
         /**
          * User Code
@@ -3660,6 +3685,10 @@ export type ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors = {
      * Validation Error
      */
     422: HttpValidationError;
+    /**
+     * The request comes from another address, and that was not confirmed
+     */
+    428: unknown;
 };
 
 export type ApproveExtensionPairingExtensionPairingUserCodeApprovePostError = ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors[keyof ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors];

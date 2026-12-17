@@ -13,6 +13,7 @@ import {
   ConnectedExtensionNotFoundError,
   ExtensionDomainError,
   ExtensionPairingUnavailableError,
+  PairingFromAnotherAddressError,
   ExtensionServerError,
   ExtensionSessionLostError,
   TooManyConnectedExtensionsError,
@@ -42,19 +43,25 @@ export class BackendExtensionGateway implements ExtensionGateway {
       expiresAt: new Date(response.data.expires_at),
       secondsLeft: response.data.seconds_left,
       accessLifetimeSeconds: response.data.access_lifetime_seconds,
+      otherAddressAccessLifetimeSeconds: response.data.other_address_access_lifetime_seconds,
       createdFromIp: response.data.created_from_ip ?? null,
+      fromViewerAddress: response.data.from_viewer_address,
       isResolved: response.data.is_resolved,
     }
   }
 
-  async approvePairing(userCode: string): Promise<void> {
+  async approvePairing(userCode: string, confirmOtherAddress: boolean): Promise<void> {
     const response = await approveExtensionPairingExtensionPairingUserCodeApprovePost({
       path: { user_code: userCode },
+      body: { confirm_other_address: confirmOtherAddress },
     })
 
     if (response.error) {
       if (response.response?.status === 409) {
         throw new TooManyConnectedExtensionsError(extractDetail(response.error) ?? undefined)
+      }
+      if (response.response?.status === 428) {
+        throw new PairingFromAnotherAddressError(extractDetail(response.error) ?? undefined)
       }
       throw toDecisionError(response.response?.status, response.error)
     }

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from identity_access_management_context.adapters.primary.fastapi.app_dependencies import (
-    get_client_ip,
+    get_pairing_client_ip,
     get_start_extension_pairing_usecase,
 )
 from identity_access_management_context.application.commands import StartExtensionPairingCommand
@@ -45,7 +45,7 @@ class RegisterExtensionDeviceResponse(BaseModel):
 )
 def register_extension_device(
     request_body: RegisterExtensionDeviceRequest,
-    client_ip: str = Depends(get_client_ip),
+    client_ip: str | None = Depends(get_pairing_client_ip),
     usecase: StartExtensionPairingUseCase = Depends(get_start_extension_pairing_usecase),
 ):
     """
