@@ -15,6 +15,8 @@ class SsoUserInfo:
     display_name: str
     sso_user_id: str
     sso_provider: str
+    email_verified: bool | None = None
+    """Whether the provider verified the email. None when it did not say."""
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,10 @@ class SsoGateway(Protocol):
     async def get_authorize_url(self, config: SsoConfiguration, state: str | None = None) -> str: ...
 
     async def validate_callback(self, config: SsoConfiguration, code: str) -> SsoUserInfo: ...
+
+    async def publishes_email_verified(self, config: SsoConfiguration) -> bool:
+        """Whether the provider lists `email_verified` among the claims it supports."""
+        ...
 
     async def validate_discovery(
         self,

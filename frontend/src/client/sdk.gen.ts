@@ -946,6 +946,9 @@ export const getSsoUrlAuthSsoUrlGet = <ThrowOnError extends boolean = false>(opt
  *
  * Returns user information and sets HTTP-only secure cookies with JWT tokens.
  *
+ * A first login creates the account, and answers 403 when the provider has not
+ * verified the email: false, or absent at a provider that lists the claim.
+ *
  * Browser only: the provider always redirects to the vault's own callback page.
  * Non-browser clients (CLI, scripts) pair through `/extension/device/register`.
  */

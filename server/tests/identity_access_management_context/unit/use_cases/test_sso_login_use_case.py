@@ -15,6 +15,7 @@ from identity_access_management_context.domain.exceptions import (
     EmailAlreadyUsedException,
     InvalidSsoCodeException,
     SsoConfigurationNotFoundError,
+    SsoEmailNotVerifiedException,
 )
 from tests.fakes.fake_domain_event_publisher import FakeDomainEventPublisher
 from tests.identity_access_management_context.unit.conftest import (
@@ -631,3 +632,117 @@ async def test_given_a_first_sso_login_with_an_email_another_account_logs_in_wit
         await use_case.execute(SsoLoginCommand(code="code"))
 
     assert [user.id for user in user_repository.list_all()] == [alice.id]
+
+
+@pytest.fixture
+def configured(sso_configuration_repository: FakeSsoConfigurationRepository):
+    sso_configuration_repository.save(
+        SsoConfiguration("client_id", "encrypted(client_secret)", "url", "auth", "token", "userinfo", None)
+    )
+
+
+@pytest.mark.asyncio
+async def test_given_a_first_sso_login_with_an_email_the_provider_did_not_verify_then_nothing_is_created(
+    use_case: SsoLoginUseCase,
+    configured,
+    sso_gateway: FakeSsoGateway,
+    sso_credential_record_repository: FakeSSOCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+    group_repository: FakeGroupRepository,
+):
+    sso_gateway.set_valid_code(
+        "code", create_sso_user_from_provider("eve@example.com", "Eve", "s-eve", "default", email_verified=False)
+    )
+
+    with pytest.raises(SsoEmailNotVerifiedException):
+        await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert user_repository.list_all() == []
+    assert group_repository.get_all() == []
+    assert sso_credential_record_repository.get_by_subject("default", "s-eve") is None
+
+
+@pytest.mark.asyncio
+async def test_given_a_first_sso_login_with_a_verified_email_then_the_account_is_created_without_reading_discovery(
+    use_case: SsoLoginUseCase, configured, sso_gateway: FakeSsoGateway, user_repository: FakeUserRepository
+):
+    sso_gateway.publishes_email_verified_claim = True
+    sso_gateway.set_valid_code(
+        "code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default", email_verified=True)
+    )
+
+    await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert [user.email for user in user_repository.list_all()] == ["ann@example.com"]
+    assert sso_gateway.discovery_reads == 0
+
+
+@pytest.mark.asyncio
+async def test_given_a_provider_that_publishes_the_claim_when_it_is_missing_at_a_first_login_then_it_is_refused(
+    use_case: SsoLoginUseCase, configured, sso_gateway: FakeSsoGateway, user_repository: FakeUserRepository
+):
+    sso_gateway.publishes_email_verified_claim = True
+    sso_gateway.set_valid_code("code", create_sso_user_from_provider("eve@example.com", "Eve", "s-eve", "default"))
+
+    with pytest.raises(SsoEmailNotVerifiedException):
+        await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert user_repository.list_all() == []
+
+
+@pytest.mark.asyncio
+async def test_given_a_provider_that_never_sends_the_claim_when_it_is_missing_at_a_first_login_then_it_is_accepted(
+    use_case: SsoLoginUseCase, configured, sso_gateway: FakeSsoGateway, user_repository: FakeUserRepository
+):
+    """As Entra ID, which neither sends nor lists it."""
+    sso_gateway.set_valid_code("code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default"))
+
+    await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert [user.email for user in user_repository.list_all()] == ["ann@example.com"]
+    assert sso_gateway.discovery_reads == 1
+
+
+@pytest.mark.asyncio
+async def test_given_an_account_already_linked_when_the_provider_says_its_email_is_unverified_then_it_still_logs_in(
+    use_case: SsoLoginUseCase,
+    configured,
+    sso_gateway: FakeSsoGateway,
+    sso_credential_record_repository: FakeSSOCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+):
+    """Only the first login creates an account from the email: a linked one is found by its subject."""
+    linked = User(id=uuid4(), username="ann", email="ann@example.com", name="Ann")
+    user_repository.save(linked)
+    sso_credential_record_repository.create(create_sso_credential(linked.id, "s-ann", "default"))
+    sso_gateway.set_valid_code(
+        "code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default", email_verified=False)
+    )
+
+    response = await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert response.user_id == linked.id
+
+
+@pytest.mark.asyncio
+async def test_given_the_account_linked_while_discovery_is_read_when_logging_in_then_it_logs_in_to_that_account(
+    use_case: SsoLoginUseCase,
+    configured,
+    sso_gateway: FakeSsoGateway,
+    sso_credential_record_repository: FakeSSOCredentialRecordRepository,
+    user_repository: FakeUserRepository,
+):
+    """Two first logins of the same person at once: the second finds the account the first created."""
+    linked = User(id=uuid4(), username="ann", email="ann@example.com", name="Ann")
+
+    def link_meanwhile():
+        user_repository.save(linked)
+        sso_credential_record_repository.create(create_sso_credential(linked.id, "s-ann", "default"))
+
+    sso_gateway.while_reading_discovery = link_meanwhile
+    sso_gateway.set_valid_code("code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default"))
+
+    response = await use_case.execute(SsoLoginCommand(code="code"))
+
+    assert response.user_id == linked.id
+    assert response.is_new_user is False

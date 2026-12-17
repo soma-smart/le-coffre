@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from identity_access_management_context.application.gateways import (
     SsoDiscoveryResult,
     SsoGateway,
@@ -14,6 +16,9 @@ class FakeSsoGateway(SsoGateway):
         self._discovery_error: Exception | None = None
         self._discovery_result: SsoDiscoveryResult | None = None
         self.last_state: str | None = None
+        self.publishes_email_verified_claim = False
+        self.discovery_reads = 0
+        self.while_reading_discovery: Callable[[], None] | None = None
 
     async def get_authorize_url(self, config: SsoConfiguration, state: str | None = None) -> str:
         self.last_state = state
@@ -24,6 +29,12 @@ class FakeSsoGateway(SsoGateway):
         if code not in self._valid_codes:
             raise InvalidSsoCodeException(f"Invalid SSO code: {code}")
         return self._valid_codes[code]
+
+    async def publishes_email_verified(self, config: SsoConfiguration) -> bool:
+        self.discovery_reads += 1
+        if self.while_reading_discovery:
+            self.while_reading_discovery()
+        return self.publishes_email_verified_claim
 
     async def validate_discovery(
         self,
