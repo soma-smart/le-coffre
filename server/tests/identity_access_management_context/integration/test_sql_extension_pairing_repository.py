@@ -83,6 +83,13 @@ class TestResolution:
 
         assert sql_extension_pairing_repository.get_by_user_code(stored.user_code).approved_from_ip == "198.51.100.7"
 
+    def test_should_persist_that_another_address_was_confirmed(self, sql_extension_pairing_repository):
+        stored = sql_extension_pairing_repository.add(_pairing())
+
+        sql_extension_pairing_repository.approve(stored.id, uuid4(), NOW, "198.51.100.7", other_address_confirmed=True)
+
+        assert sql_extension_pairing_repository.get_by_user_code(stored.user_code).other_address_confirmed is True
+
     def test_should_persist_the_denial_when_denying_a_pending_pairing(self, sql_extension_pairing_repository):
         stored = sql_extension_pairing_repository.add(_pairing())
 

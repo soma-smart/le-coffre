@@ -68,7 +68,9 @@ class ApproveExtensionPairingUseCase(TracedUseCase):
         # counts: it succeeds only if the row is still pending at write time,
         # so a denial or a redemption that landed in between is never erased.
         pairing.approve(user_id, now, command.approved_from_ip, command.other_address_confirmed)
-        if not self.extension_pairing_repository.approve(pairing.id, user_id, now, command.approved_from_ip):
+        if not self.extension_pairing_repository.approve(
+            pairing.id, user_id, now, command.approved_from_ip, command.other_address_confirmed
+        ):
             raise ExtensionPairingAlreadyResolvedError()
 
         ExtensionAuditService.record(
@@ -88,6 +90,7 @@ class ApproveExtensionPairingUseCase(TracedUseCase):
                 "created_from_ip": pairing.created_from_ip,
                 "approved_from_ip": command.approved_from_ip,
                 "from_another_address": not pairing.comes_from(command.approved_from_ip),
+                "other_address_confirmed": command.other_address_confirmed,
             },
         )
 

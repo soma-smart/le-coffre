@@ -902,6 +902,7 @@ class TestApprovalFromAnotherAddress:
 
         assert details.from_viewer_address is True
         assert details.access_lifetime_seconds == TOKEN_LIFETIME
+        assert details.other_address_access_lifetime_seconds == DAY
 
     @pytest.mark.parametrize("approved_from_ip", [OTHER_IP, None], ids=["another address", "unknown address"])
     def test_an_approval_from_another_address_needs_a_confirmation(
@@ -927,6 +928,7 @@ class TestApprovalFromAnotherAddress:
         (entry,) = admin_event_repository.events
         assert entry["event_data"]["approved_from_ip"] == OTHER_IP
         assert entry["event_data"]["from_another_address"] is True
+        assert entry["event_data"]["other_address_confirmed"] is True
 
     def test_a_token_approved_from_another_address_lasts_a_day(
         self, start_use_case, approve_use_case, exchange_use_case, registered_user
@@ -934,6 +936,20 @@ class TestApprovalFromAnotherAddress:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         _approve(approve_use_case, started, registered_user)
+
+        result = exchange_use_case.execute(
+            ExchangeExtensionPairingCommand(user_code=started.user_code, code_verifier=verifier.value)
+        )
+
+        assert result.expires_at == NOW + timedelta(seconds=DAY)
+
+    def test_a_confirmed_approval_lasts_a_day_even_from_the_request_s_address(
+        self, start_use_case, approve_use_case, exchange_use_case, registered_user
+    ):
+        """The confirmation is what the page showed a day of access for: the address may have changed since."""
+        verifier = PkceVerifier.generate()
+        started = _start(start_use_case, verifier)
+        _approve(approve_use_case, started, registered_user, approved_from_ip=PAIRING_IP)
 
         result = exchange_use_case.execute(
             ExchangeExtensionPairingCommand(user_code=started.user_code, code_verifier=verifier.value)

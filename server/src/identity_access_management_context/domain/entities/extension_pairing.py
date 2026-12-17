@@ -30,6 +30,10 @@ MAX_ACTIVE_TOKENS_PER_USER = 5
 OTHER_ADDRESS_TOKEN_LIFETIME = timedelta(hours=24)
 
 
+def other_address_token_lifetime(configured: timedelta) -> timedelta:
+    return min(configured, OTHER_ADDRESS_TOKEN_LIFETIME)
+
+
 @dataclass
 class ExtensionPairing:
     """An in-flight request to connect one browser extension to one account.
@@ -58,6 +62,7 @@ class ExtensionPairing:
     consumed_at: datetime | None = None
     created_from_ip: str | None = None
     approved_from_ip: str | None = None
+    other_address_confirmed: bool = False
 
     @classmethod
     def create(
@@ -108,12 +113,18 @@ class ExtensionPairing:
         self.approved_at = now
         self.approved_by_user_id = user_id
         self.approved_from_ip = approved_from_ip
+        self.other_address_confirmed = other_address_confirmed
 
-    def token_lifetime(self, configured: timedelta, approved_from_ip: str | None) -> timedelta:
-        """The lifetime of the token this pairing mints once approved from `approved_from_ip`."""
-        if self.comes_from(approved_from_ip):
+    def token_lifetime(
+        self, configured: timedelta, approved_from_ip: str | None, other_address_confirmed: bool = False
+    ) -> timedelta:
+        """The lifetime of the token this pairing mints once approved from `approved_from_ip`.
+
+        A confirmation shortens it even from the same address: the page showed a day when it was given.
+        """
+        if self.comes_from(approved_from_ip) and not other_address_confirmed:
             return configured
-        return min(configured, OTHER_ADDRESS_TOKEN_LIFETIME)
+        return other_address_token_lifetime(configured)
 
     def deny(self, now: datetime) -> None:
         self.ensure_resolvable(now)

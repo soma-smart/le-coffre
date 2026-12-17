@@ -35,3 +35,5 @@ class ExtensionPairingTable(SQLModel, table=True):
     created_from_ip: str | None = Field(default=None, nullable=True)
     # Compared with created_from_ip: a token approved from another address lives shorter.
     approved_from_ip: str | None = Field(default=None, nullable=True)
+    # The approver confirmed a request from another address: its token lives shorter wherever it was approved from.
+    other_address_confirmed: bool = Field(default=False)

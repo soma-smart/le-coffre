@@ -129,7 +129,7 @@ from password_management_context.application.use_cases import (
     IsGroupUsedUseCase,
     RevokeUnreadableOneTimeLinksForCreatorUseCase,
 )
-from security.client_ip import resolve_client_ip
+from security.client_ip import resolve_client_ip, resolve_distinct_client_ip
 from shared_kernel.adapters.primary.dependencies import get_session
 from shared_kernel.adapters.secondary.utc_time_gateway import UtcTimeGateway
 from shared_kernel.application.gateways import DomainEventPublisher, PrincipalRepository, TimeGateway
@@ -907,6 +907,15 @@ def get_rotate_service_account_token_usecase(
 # shared_kernel's dependencies, so putting it there would close a real cycle.
 def get_client_ip(request: Request) -> str:
     return resolve_client_ip(
+        request,
+        trusted_proxies=request.app.state.rate_limit_trusted_proxies,
+        hops=request.app.state.rate_limit_trusted_proxy_hops,
+    )
+
+
+def get_pairing_client_ip(request: Request) -> str | None:
+    """The address a pairing compares, None when a proxy's own would make strangers match."""
+    return resolve_distinct_client_ip(
         request,
         trusted_proxies=request.app.state.rate_limit_trusted_proxies,
         hops=request.app.state.rate_limit_trusted_proxy_hops,

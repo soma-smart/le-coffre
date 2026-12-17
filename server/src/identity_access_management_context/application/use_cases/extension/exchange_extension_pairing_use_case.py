@@ -160,7 +160,11 @@ class ExchangeExtensionPairingUseCase(TracedUseCase):
             read_only=True,
             label=pairing.device_name,
             expires_at=now
-            + pairing.token_lifetime(timedelta(seconds=self.token_lifetime_seconds), pairing.approved_from_ip),
+            + pairing.token_lifetime(
+                timedelta(seconds=self.token_lifetime_seconds),
+                pairing.approved_from_ip,
+                pairing.other_address_confirmed,
+            ),
             # Counted from issuance, so an exchange whose response the extension
             # lost does not leave a live credential behind forever.
             last_used_at=now,

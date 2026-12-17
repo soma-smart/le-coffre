@@ -1238,7 +1238,7 @@ def test_idle_clock_migration_dates_every_service_account_token_at_the_upgrade(a
 PAIRING_APPROVAL_ADDRESS_REVISION = "909b091c5c9a"
 
 
-def test_pairing_approval_address_migration_adds_a_nullable_column(alembic_config, temp_database):
+def test_pairing_approval_address_migration_adds_its_columns(alembic_config, temp_database):
     database_url, _ = temp_database
     command.upgrade(alembic_config, PAIRING_APPROVAL_ADDRESS_REVISION)
 
@@ -1247,3 +1247,6 @@ def test_pairing_approval_address_migration_adds_a_nullable_column(alembic_confi
     engine.dispose()
 
     assert columns["approved_from_ip"]["nullable"] is True
+    # Pairings in flight at the upgrade were approved without the confirmation.
+    assert columns["other_address_confirmed"]["nullable"] is False
+    assert columns["other_address_confirmed"]["default"] is not None

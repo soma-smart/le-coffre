@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
 from identity_access_management_context.adapters.primary.fastapi.app_dependencies import (
-    get_client_ip,
     get_get_extension_pairing_usecase,
+    get_pairing_client_ip,
 )
 from identity_access_management_context.application.commands import GetExtensionPairingCommand
 from identity_access_management_context.application.use_cases import GetExtensionPairingUseCase
@@ -29,6 +29,9 @@ class GetExtensionPairingResponse(BaseModel):
     expires_at: datetime
     seconds_left: int = Field(description="Seconds until the request expires, by the server's clock")
     access_lifetime_seconds: int
+    other_address_access_lifetime_seconds: int = Field(
+        description="How long the access lasts once approved with the other-address confirmation"
+    )
     created_from_ip: str | None
     from_viewer_address: bool = Field(description="Whether the request comes from the address viewing it")
     is_resolved: bool
@@ -43,7 +46,7 @@ class GetExtensionPairingResponse(BaseModel):
 )
 def get_extension_pairing(
     user_code: str = Path(max_length=16),
-    client_ip: str = Depends(get_client_ip),
+    client_ip: str | None = Depends(get_pairing_client_ip),
     current_user: ValidatedUser = Depends(get_current_user),
     usecase: GetExtensionPairingUseCase = Depends(get_get_extension_pairing_usecase),
 ):
@@ -56,8 +59,10 @@ def get_extension_pairing(
     Everything returned except `device_name` is vouched for by the server. `device_name` is
     self-reported by the extension, so the page must present it as untrusted. `created_from_ip`
     matters: a foreign address is what gives away a remote attacker who started the pairing.
-    `from_viewer_address` says whether it is the address the page is viewed from; when it is
-    not, approving needs a confirmation and `access_lifetime_seconds` is at most 24 hours.
+    `from_viewer_address` says whether it is the address the page is viewed from, and is false
+    when either address cannot tell one client from another. When it is false, approving needs
+    a confirmation, and `access_lifetime_seconds` equals `other_address_access_lifetime_seconds`,
+    at most 24 hours: the lifetime of any confirmed approval.
 
     Two different clocks travel here, and confusing them misleads the user at the one moment
     consent is given: `expires_at` is when this *request* stops being approvable, minutes away,
@@ -74,6 +79,7 @@ def get_extension_pairing(
             expires_at=result.expires_at,
             seconds_left=result.seconds_left,
             access_lifetime_seconds=result.access_lifetime_seconds,
+            other_address_access_lifetime_seconds=result.other_address_access_lifetime_seconds,
             created_from_ip=result.created_from_ip,
             from_viewer_address=result.from_viewer_address,
             is_resolved=result.is_resolved,

@@ -27,12 +27,12 @@ def behind_trusted_proxy(authenticated_admin_client):
     app.state.rate_limit_trusted_proxies, app.state.rate_limit_trusted_proxy_hops = saved
 
 
-def _register(device) -> str:
+def _register(device, headers=STARTED_FROM) -> str:
     challenge = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).decode().rstrip("=")
     registered = device.post(
         "/api/extension/device",
         json={"code_challenge": challenge, "code_challenge_method": "S256", "device_name": "Chrome on macOS"},
-        headers=STARTED_FROM,
+        headers=headers,
     )
     assert registered.status_code == 201, registered.text
     return registered.json()["user_code"]
@@ -89,3 +89,30 @@ def test_a_pairing_from_the_approver_s_address_keeps_the_configured_lifetime(beh
     assert details["from_viewer_address"] is True
     assert approved.status_code == 204, approved.text
     assert _lifetime(_exchange(device, user_code)) > timedelta(days=29)
+
+
+def test_a_confirmed_pairing_mints_a_token_for_a_day_even_from_the_request_s_address(
+    behind_trusted_proxy, client_factory
+):
+    approver, device = behind_trusted_proxy, client_factory()
+    user_code = _register(device)
+
+    approved = approver.post(
+        f"/api/extension/pairing/{user_code}/approve", json={"confirm_other_address": True}, headers=STARTED_FROM
+    )
+
+    assert approved.status_code == 204, approved.text
+    assert _lifetime(_exchange(device, user_code)) <= timedelta(hours=24)
+
+
+def test_a_proxy_that_forwards_no_client_address_never_counts_as_the_same_address(behind_trusted_proxy, client_factory):
+    """Every request through it would carry the proxy's own address."""
+    approver, device = behind_trusted_proxy, client_factory()
+    user_code = _register(device, headers={})
+
+    details = approver.get(f"/api/extension/pairing/{user_code}").json()
+    refused = approver.post(f"/api/extension/pairing/{user_code}/approve")
+
+    assert details["created_from_ip"] is None
+    assert details["from_viewer_address"] is False
+    assert refused.status_code == 428, refused.text

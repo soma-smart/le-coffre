@@ -26,6 +26,8 @@ class ExtensionPairingDetailsResponse:
     #: How long the credential itself would last. The approval page states this
     #: one: it is what the user is actually consenting to.
     access_lifetime_seconds: int
+    #: How long it would last once approved with the other-address confirmation.
+    other_address_access_lifetime_seconds: int
     created_from_ip: str | None
     #: Whether the request was started from the address the page is viewed from.
     from_viewer_address: bool
