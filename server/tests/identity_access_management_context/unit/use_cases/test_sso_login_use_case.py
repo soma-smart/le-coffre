@@ -118,7 +118,7 @@ async def test_should_authenticate_existing_credential_and_return_jwt_token(
     sso_credential_record_repository.create(existing_credential)
     token_gateway.set_unique_jwt_part("unique_token_part")
 
-    command = SsoLoginCommand(code=sso_code)
+    command = SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce")
 
     # Act
     response = await use_case.execute(command)
@@ -150,7 +150,7 @@ async def test_should_raise_exception_for_invalid_sso_code(
             None,
         )
     )
-    command = SsoLoginCommand(code=invalid_code)
+    command = SsoLoginCommand(code=invalid_code, code_verifier="verifier", nonce="nonce")
 
     # Act & Assert
     with pytest.raises(InvalidSsoCodeException) as exc_info:
@@ -193,7 +193,7 @@ async def test_should_create_new_user_for_first_time_sso_login(
     assert sso_credential_record_repository.get_by_subject(sso_provider, sso_user_id) is None
     token_gateway.set_unique_jwt_part("new_user_token")
 
-    command = SsoLoginCommand(code=sso_code)
+    command = SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce")
 
     # Act
     response = await use_case.execute(command)
@@ -257,7 +257,7 @@ async def test_should_update_last_login_for_existing_user_without_recreation(
     initial_users = user_repository.list_all()
     initial_user_count = len(initial_users)
 
-    command = SsoLoginCommand(code=sso_code)
+    command = SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce")
 
     # Act
     await use_case.execute(command)
@@ -308,7 +308,7 @@ async def test_should_return_refresh_token_on_successful_sso_login(
     user_repository.save(User(id=user_id, username="johndoe", email=email, name=display_name, roles=[]))
     token_gateway.set_unique_jwt_part("unique_token_part")
 
-    command = SsoLoginCommand(code=sso_code)
+    command = SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce")
 
     response = await use_case.execute(command)
 
@@ -319,7 +319,7 @@ async def test_should_return_refresh_token_on_successful_sso_login(
 @pytest.mark.asyncio
 async def test_when_no_sso_config_when_login_should_fail(use_case: SsoLoginUseCase):
     with pytest.raises(SsoConfigurationNotFoundError):
-        await use_case.execute(SsoLoginCommand(code="invalid_code"))
+        await use_case.execute(SsoLoginCommand(code="invalid_code", code_verifier="verifier", nonce="nonce"))
 
 
 @pytest.mark.asyncio
@@ -359,7 +359,7 @@ async def test_should_publish_sso_login_event_on_successful_login(
     user_repository.save(User(id=user_id, username="johndoe", email=email, name=display_name, roles=[]))
     token_gateway.set_unique_jwt_part("unique_token_part")
 
-    command = SsoLoginCommand(code=sso_code)
+    command = SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce")
     await use_case.execute(command)
 
     events = event_publisher.get_published_events_of_type(SsoLoginEvent)
@@ -406,7 +406,7 @@ async def test_should_store_sso_login_event_on_successful_login(
     user_repository.save(User(id=user_id, username="johndoe", email=email, name=display_name, roles=[]))
     token_gateway.set_unique_jwt_part("unique_token_part")
 
-    command = SsoLoginCommand(code=sso_code)
+    command = SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce")
     await use_case.execute(command)
 
     assert len(sso_event_repository.events) == 1
@@ -449,7 +449,7 @@ async def test_should_raise_runtime_error_when_existing_credential_has_no_corres
     # Intentionally NOT seeding user_repository to trigger the RuntimeError
 
     with pytest.raises(RuntimeError, match="User should exist at this point"):
-        await use_case.execute(SsoLoginCommand(code=sso_code))
+        await use_case.execute(SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce"))
 
 
 @pytest.mark.asyncio
@@ -499,7 +499,7 @@ async def test_should_return_admin_role_in_token_when_sso_user_has_been_promoted
     user_repository.save(promoted_user)
 
     # When the SSO user logs in again (e.g. next day after token expiry)
-    command = SsoLoginCommand(code=sso_code)
+    command = SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce")
     await use_case.execute(command)
 
     # Then the generated token should reflect the current DB roles
@@ -533,7 +533,7 @@ async def test_should_take_email_and_name_from_the_user_when_it_changed_since_li
     user_repository.save(User(id=user_id, username="renamed", email="new@example.com", name="New Name", roles=[]))
     token_gateway.set_unique_jwt_part("renamed_token_part")
 
-    response = await use_case.execute(SsoLoginCommand(code=sso_code))
+    response = await use_case.execute(SsoLoginCommand(code=sso_code, code_verifier="verifier", nonce="nonce"))
 
     assert response.email == "new@example.com"
     assert response.display_name == "New Name"
@@ -559,7 +559,7 @@ async def test_given_a_first_sso_login_with_the_email_of_an_existing_user_then_i
     )
 
     with pytest.raises(EmailAlreadyUsedException):
-        await use_case.execute(SsoLoginCommand(code="code"))
+        await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert sso_credential_record_repository.get_by_subject("default", "subject-1") is None
     assert [user.id for user in user_repository.list_all()] == [existing.id]
@@ -583,7 +583,7 @@ async def test_given_a_first_sso_login_with_the_email_of_an_existing_user_in_ano
     )
 
     with pytest.raises(EmailAlreadyUsedException):
-        await use_case.execute(SsoLoginCommand(code="code"))
+        await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert [user.id for user in user_repository.list_all()] == [existing.id]
 
@@ -602,7 +602,7 @@ async def test_given_a_first_sso_login_with_an_email_in_mixed_case_then_the_user
         "code", create_sso_user_from_provider("Jane.Smith@Example.com", "Jane", "s-2", "default")
     )
 
-    response = await use_case.execute(SsoLoginCommand(code="code"))
+    response = await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     (user,) = user_repository.list_all()
     assert (user.email, user.username) == ("jane.smith@example.com", "jane.smith")
@@ -629,7 +629,7 @@ async def test_given_a_first_sso_login_with_an_email_another_account_logs_in_wit
     sso_gateway.set_valid_code("code", create_sso_user_from_provider("Bob@Example.com", "Bob", "s-3", "default"))
 
     with pytest.raises(EmailAlreadyUsedException):
-        await use_case.execute(SsoLoginCommand(code="code"))
+        await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert [user.id for user in user_repository.list_all()] == [alice.id]
 
@@ -655,7 +655,7 @@ async def test_given_a_first_sso_login_with_an_email_the_provider_did_not_verify
     )
 
     with pytest.raises(SsoEmailNotVerifiedException):
-        await use_case.execute(SsoLoginCommand(code="code"))
+        await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert user_repository.list_all() == []
     assert group_repository.get_all() == []
@@ -671,7 +671,7 @@ async def test_given_a_first_sso_login_with_a_verified_email_then_the_account_is
         "code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default", email_verified=True)
     )
 
-    await use_case.execute(SsoLoginCommand(code="code"))
+    await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert [user.email for user in user_repository.list_all()] == ["ann@example.com"]
     assert sso_gateway.discovery_reads == 0
@@ -685,7 +685,7 @@ async def test_given_a_provider_that_publishes_the_claim_when_it_is_missing_at_a
     sso_gateway.set_valid_code("code", create_sso_user_from_provider("eve@example.com", "Eve", "s-eve", "default"))
 
     with pytest.raises(SsoEmailNotVerifiedException):
-        await use_case.execute(SsoLoginCommand(code="code"))
+        await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert user_repository.list_all() == []
 
@@ -697,7 +697,7 @@ async def test_given_a_provider_that_never_sends_the_claim_when_it_is_missing_at
     """As Entra ID, which neither sends nor lists it."""
     sso_gateway.set_valid_code("code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default"))
 
-    await use_case.execute(SsoLoginCommand(code="code"))
+    await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert [user.email for user in user_repository.list_all()] == ["ann@example.com"]
     assert sso_gateway.discovery_reads == 1
@@ -719,7 +719,7 @@ async def test_given_an_account_already_linked_when_the_provider_says_its_email_
         "code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default", email_verified=False)
     )
 
-    response = await use_case.execute(SsoLoginCommand(code="code"))
+    response = await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert response.user_id == linked.id
 
@@ -742,7 +742,20 @@ async def test_given_the_account_linked_while_discovery_is_read_when_logging_in_
     sso_gateway.while_reading_discovery = link_meanwhile
     sso_gateway.set_valid_code("code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default"))
 
-    response = await use_case.execute(SsoLoginCommand(code="code"))
+    response = await use_case.execute(SsoLoginCommand(code="code", code_verifier="verifier", nonce="nonce"))
 
     assert response.user_id == linked.id
     assert response.is_new_user is False
+
+
+@pytest.mark.asyncio
+async def test_the_login_hands_its_pkce_verifier_and_nonce_to_the_provider_check(
+    use_case: SsoLoginUseCase, configured, sso_gateway: FakeSsoGateway
+):
+    sso_gateway.set_valid_code(
+        "code", create_sso_user_from_provider("ann@example.com", "Ann", "s-ann", "default", email_verified=True)
+    )
+
+    await use_case.execute(SsoLoginCommand(code="code", code_verifier="browser-verifier", nonce="browser-nonce"))
+
+    assert sso_gateway.last_callback_binding == ("browser-verifier", "browser-nonce")
