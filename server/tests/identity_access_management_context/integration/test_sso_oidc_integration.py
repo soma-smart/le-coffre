@@ -515,3 +515,17 @@ async def test_an_id_token_for_another_login_s_nonce_is_refused(sso_gateway, oid
 
     with pytest.raises(InvalidSsoCodeException):
         await sso_gateway.validate_callback(config, code, VERIFIER, NONCE)
+
+
+@pytest.mark.asyncio
+async def test_user_info_about_another_subject_than_the_id_token_is_refused(sso_gateway, oidc_server, monkeypatch):
+    config, code = await _authorize(sso_gateway, oidc_server)
+    real_client = httpx.AsyncClient
+    someone_else = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"sub": "someone-else", "email": "eve@example.com"})
+    )
+    # Only the user info request goes through httpx.AsyncClient; the code exchange uses Authlib's client.
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(transport=someone_else, **kwargs))
+
+    with pytest.raises(InvalidSsoCodeException):
+        await sso_gateway.validate_callback(config, code, VERIFIER, NONCE)

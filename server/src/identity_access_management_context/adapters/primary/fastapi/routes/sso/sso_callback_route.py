@@ -14,10 +14,7 @@ from identity_access_management_context.adapters.primary.fastapi.app_dependencie
     get_sso_login_usecase,
 )
 from identity_access_management_context.adapters.primary.fastapi.routes.sso.get_sso_url_route import (
-    SSO_CODE_VERIFIER_COOKIE,
-    SSO_LOGIN_COOKIES,
-    SSO_NONCE_COOKIE,
-    SSO_STATE_COOKIE,
+    sso_login_cookie_names,
 )
 from identity_access_management_context.application.commands.sso_login_command import (
     SsoLoginCommand,
@@ -44,7 +41,7 @@ REDIRECT_URI_OVERRIDE_DETAIL = (
 
 
 def _revoke_sso_state(request: Request, response: Response) -> None:
-    for key in SSO_LOGIN_COOKIES:
+    for key in sso_login_cookie_names():
         revoke_cookie(request, response, key, secure=get_cookie_secure_setting(), samesite="lax")
 
 
@@ -52,10 +49,11 @@ def _state_rejection_reason(request: Request, state: str | None) -> str | None:
     """Why the CSRF state check failed, or None when it passed."""
     if not state:
         return "state query parameter missing"
-    for key in SSO_LOGIN_COOKIES:
+    for key in sso_login_cookie_names():
         if not request.cookies.get(key):
             return f"{key} cookie missing: the client must reuse one cookie jar across /auth/sso/url and this callback"
-    if not secrets.compare_digest(state, request.cookies[SSO_STATE_COOKIE]):
+    state_cookie, _, _ = sso_login_cookie_names()
+    if not secrets.compare_digest(state, request.cookies[state_cookie]):
         return "state mismatch"
     return None
 
@@ -113,6 +111,7 @@ async def sso_callback(
         # client still sending it learns where to go instead of seeing an
         # opaque `invalid_grant` from the provider.
         logger.warning("Rejecting SSO callback: redirect_uri override is no longer supported")
+        _revoke_sso_state(request, response)
         raise HTTPException(status_code=400, detail=REDIRECT_URI_OVERRIDE_DETAIL)
 
     rejection_reason = _state_rejection_reason(request, state)
@@ -127,10 +126,11 @@ async def sso_callback(
     _revoke_sso_state(request, response)
 
     try:
+        _, verifier_cookie, nonce_cookie = sso_login_cookie_names()
         command = SsoLoginCommand(
             code=code,
-            code_verifier=request.cookies[SSO_CODE_VERIFIER_COOKIE],
-            nonce=request.cookies[SSO_NONCE_COOKIE],
+            code_verifier=request.cookies[verifier_cookie],
+            nonce=request.cookies[nonce_cookie],
         )
         result = await usecase.execute(command)
 
