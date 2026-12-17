@@ -246,26 +246,24 @@ class SqlPasswordPermissionsRepository(SQLBaseRepository, PasswordPermissionsRep
 
         self.commit()
 
-    def revoke_all_access_for_owner_group(self, group_id: UUID) -> None:
-        """Revoke all access for all passwords owned by a group in one SQL operation"""
-        # First, get all password IDs owned by this group
-        ownership_select = select(OwnershipTable.resource_id).where(OwnershipTable.group_id == group_id)
-        password_ids = list(self._session.exec(ownership_select).all())
-
+    def revoke_all_access_for_passwords(self, password_ids: list[UUID]) -> None:
+        """Revoke all access (permissions and ownerships) for these passwords in one transaction"""
         if not password_ids:
             return
-
-        # Delete all ownerships for these passwords
-        ownership_statement = select(OwnershipTable).where(OwnershipTable.resource_id.in_(password_ids))
-        ownership_entries = self._session.exec(ownership_statement).all()
-        for ownership_entry in ownership_entries:
-            self._session.delete(ownership_entry)
-
-        # Delete all permissions for these passwords
-        permission_statement = select(PermissionsTable).where(PermissionsTable.resource_id.in_(password_ids))
-        permission_entries = self._session.exec(permission_statement).all()
-        for permission_entry in permission_entries:
-            self._session.delete(permission_entry)
-
-        if ownership_entries or permission_entries:
+        entries = [
+            *self._session.exec(select(OwnershipTable).where(col(OwnershipTable.resource_id).in_(password_ids))).all(),
+            *self._session.exec(
+                select(PermissionsTable).where(col(PermissionsTable.resource_id).in_(password_ids))
+            ).all(),
+        ]
+        for entry in entries:
+            self._session.delete(entry)
+        if entries:
             self.commit()
+
+    def list_password_ids_owned_by(self, group_id: UUID) -> list[UUID]:
+        statement = select(OwnershipTable.resource_id).where(OwnershipTable.group_id == group_id)
+        return list(self._session.exec(statement).all())
+
+    def revoke_all_access_held_by_group(self, group_id: UUID) -> None:
+        self.execute_and_commit(delete(PermissionsTable).where(col(PermissionsTable.group_id) == group_id))

@@ -493,7 +493,7 @@
         "promoteQuestion": "Are you sure you want to promote \"{username}\" to ADMIN?",
         "promoteDescription": "This will grant them full administrative privileges.\nThey will be able to manage users, groups, and system settings.",
         "deleteQuestion": "Are you sure you want to delete user \"{username}\"?",
-        "deleteDescription": "This action cannot be undone.\nAll data associated with this user will be permanently removed.",
+        "deleteDescription": "This action cannot be undone.\nAll data associated with this user will be permanently removed.\nThe passwords of their personal space will be deleted, including those shared with groups.",
         "promoteToAdminLabel": "Promote to Admin",
         "fetchFailed": "Failed to fetch users",
         "promotedDetail": "User {username} has been promoted to ADMIN",

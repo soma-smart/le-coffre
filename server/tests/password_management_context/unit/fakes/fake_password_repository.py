@@ -32,16 +32,10 @@ class FakePasswordRepository(PasswordRepository):
         if id in self._password_owners:
             del self._password_owners[id]
 
-    def delete_by_owner_group(self, group_id: UUID) -> None:
-        """Delete all passwords owned by a specific group"""
-        password_ids_to_delete = [
-            password_id for password_id, owner_id in self._password_owners.items() if owner_id == group_id
-        ]
-        for password_id in password_ids_to_delete:
-            if password_id in self.storage:
-                del self.storage[password_id]
-            if password_id in self._password_owners:
-                del self._password_owners[password_id]
+    def delete_many(self, password_ids: list[UUID]) -> None:
+        for password_id in password_ids:
+            self.storage.pop(password_id, None)
+            self._password_owners.pop(password_id, None)
 
     def update(self, password: Password) -> None:
         if password.id not in self.storage:

@@ -712,6 +712,9 @@ export const searchUsersUsersSearchGet = <ThrowOnError extends boolean = false>(
  * Returns status code 204 (No Content) on successful deletion, or 409 when the user
  * is the only owner of groups still in use: make someone else an owner of these
  * groups first. Groups that are not in use are deleted along with their last owner.
+ *
+ * The passwords of the user's personal space are deleted, with their shares and
+ * one-time links.
  */
 export const deleteUserUsersUserIdDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteUserUsersUserIdDeleteData, ThrowOnError>): RequestResult<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError>({
     security: [{
