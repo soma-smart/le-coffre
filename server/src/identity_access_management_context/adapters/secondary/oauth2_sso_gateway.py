@@ -197,8 +197,11 @@ class OAuth2SsoGateway(SsoGateway):
 
     @staticmethod
     def _extract_email_verified(user_info: dict[str, Any]) -> bool | None:
-        """None when the provider did not say. Some send the claim as text."""
-        if "email_verified" not in user_info:
+        """None when the provider did not say. Some send the claim as text.
+
+        It vouches for the `email` claim only, not for the `mail` or `userPrincipalName` fallbacks.
+        """
+        if "email_verified" not in user_info or not user_info.get("email"):
             return None
         value = user_info["email_verified"]
         return value is True or (isinstance(value, str) and value.lower() == "true")

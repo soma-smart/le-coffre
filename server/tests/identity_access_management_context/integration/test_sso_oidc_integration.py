@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -8,7 +9,7 @@ import pytest
 from identity_access_management_context.adapters.secondary import OAuth2SsoGateway, SsoUrlValidator
 from identity_access_management_context.application.gateways import SsoGateway
 from identity_access_management_context.domain.entities import SsoConfiguration
-from identity_access_management_context.domain.exceptions import InvalidSsoSettingsException
+from identity_access_management_context.domain.exceptions import InvalidSsoCodeException, InvalidSsoSettingsException
 
 
 @pytest.fixture
@@ -402,12 +403,68 @@ async def test_the_provider_s_email_verification_is_read_from_its_user_info(sso_
     [(True, True), ("true", True), ("TRUE", True), (False, False), ("false", False), ("yes", False), (None, None)],
 )
 def test_a_provider_sending_the_verification_as_text_is_understood(value, expected):
-    user_info = {} if value is None else {"email_verified": value}
+    user_info = {"email": "ann@example.com"} | ({} if value is None else {"email_verified": value})
 
     assert OAuth2SsoGateway._extract_email_verified(user_info) is expected
+
+
+@pytest.mark.parametrize("fallback", ["mail", "userPrincipalName"])
+def test_the_verification_does_not_vouch_for_a_fallback_address(fallback):
+    user_info = {fallback: "ann@example.com", "email_verified": True}
+
+    assert OAuth2SsoGateway._extract_email_verified(user_info) is None
 
 
 @pytest.mark.asyncio
 async def test_a_provider_that_does_not_list_the_claim_does_not_publish_it(sso_gateway, oidc_server):
     """The mock's discovery document has no claims_supported, as Entra ID lists no email_verified."""
     assert await sso_gateway.publishes_email_verified(await _configured(sso_gateway, oidc_server)) is False
+
+
+class _ServedDiscovery:
+    def __init__(self) -> None:
+        self.response = httpx.Response(200, json={})
+        self.requests: list[httpx.Request] = []
+
+
+@pytest.fixture
+def discovery(monkeypatch) -> _ServedDiscovery:
+    """Answers every outbound request of the gateway with `discovery.response`."""
+    served = _ServedDiscovery()
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        served.requests.append(request)
+        return served.response
+
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)
+    )
+    return served
+
+
+_CONFIG = _internal_config("https://idp.example.com/token", "https://idp.example.com/userinfo")
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_lists_the_claim_publishes_it(sso_gateway, discovery):
+    discovery.response = httpx.Response(200, json={"claims_supported": ["sub", "email_verified"]})
+
+    assert await sso_gateway.publishes_email_verified(_CONFIG) is True
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_discovery_document_fails_the_login(sso_gateway, discovery):
+    discovery.response = httpx.Response(503)
+
+    with pytest.raises(InvalidSsoCodeException):
+        await sso_gateway.publishes_email_verified(_CONFIG)
+
+
+@pytest.mark.asyncio
+async def test_a_disallowed_discovery_url_is_refused_before_any_request(strict_gateway, discovery):
+    config = replace(_CONFIG, discovery_url="https://169.254.169.254/latest/meta-data/")
+
+    with pytest.raises(InvalidSsoSettingsException):
+        await strict_gateway.publishes_email_verified(config)
+    assert discovery.requests == []
