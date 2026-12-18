@@ -238,6 +238,15 @@ class GroupDecisionNotApplicableError(IdentityAccessManagementDomainError):
         )
 
 
+class GroupHandOverFailedError(IdentityAccessManagementDomainError):
+    """Raised when the new owner left the group before their promotion could complete"""
+
+    def __init__(self, group_id: UUID, user_id: UUID):
+        self.group_id = group_id
+        self.user_id = user_id
+        super().__init__(f"User {user_id} could not become an owner of group {group_id}: they are no longer in it.")
+
+
 class CannotHandOverToSelfError(IdentityAccessManagementDomainError):
     """Raised when an admin deleting a user hands one of their groups over to themself"""
 

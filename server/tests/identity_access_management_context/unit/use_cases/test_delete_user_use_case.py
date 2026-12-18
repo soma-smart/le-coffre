@@ -25,6 +25,7 @@ from identity_access_management_context.domain.exceptions import (
     CannotHandOverToDeletedUserError,
     CannotHandOverToSelfError,
     GroupDecisionNotApplicableError,
+    GroupHandOverFailedError,
     HandOverRecipientNotFoundError,
     UserNotFoundError,
 )
@@ -1040,3 +1041,105 @@ def test_given_a_used_group_left_without_decision_when_deleting_the_user_then_it
 
     assert refused.value.group_names == ("Finance",)
     assert group_repository.get_by_id(team_id) is not None
+
+
+def test_given_a_group_to_delete_gains_another_owner_meanwhile_when_deleting_the_user_then_it_is_kept(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    group_passwords_purge_gateway,
+    one_time_link_revocation_gateway,
+    user_event_repository,
+    monkeypatch,
+):
+    """Its passwords now belong to someone else too: the decision no longer holds."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    revoke = one_time_link_revocation_gateway.revoke_all_for_user
+
+    def promoted_meanwhile(principal_id):
+        group_member_repository.add_member(team_id, carol, is_owner=True)
+        return revoke(principal_id)
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_all_for_user", promoted_meanwhile)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_repository.get_by_id(team_id) is not None
+    assert group_member_repository.is_owner(team_id, carol)
+    assert team_id not in {group_id for group_id, _ in group_passwords_purge_gateway.purged}
+    assert user_event_repository.events[0]["event_data"]["deleted_groups"] == []
+
+
+def test_given_a_deletion_decision_when_deleting_the_user_then_a_last_purge_runs_once_the_group_is_gone(
+    use_case, leaver_with_used_team, group_repository, group_passwords_purge_gateway, monkeypatch
+):
+    """A password created in it meanwhile would otherwise outlive the group."""
+    user_id, team_id = leaver_with_used_team
+    group_present_at_each_purge = []
+    purge = group_passwords_purge_gateway.purge_group_passwords
+
+    def recording_purge(group_id, deleted_by_principal_id):
+        if group_id == team_id:
+            group_present_at_each_purge.append(group_repository.get_by_id(team_id) is not None)
+        return purge(group_id, deleted_by_principal_id)
+
+    monkeypatch.setattr(group_passwords_purge_gateway, "purge_group_passwords", recording_purge)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert group_present_at_each_purge == [True, False]
+
+
+def test_given_the_last_purge_of_a_deleted_group_fails_when_deleting_the_user_then_the_deletion_still_completes(
+    use_case, leaver_with_used_team, user_repository, group_passwords_purge_gateway, monkeypatch, caplog
+):
+    user_id, team_id = leaver_with_used_team
+    team_purges = []
+    purge = group_passwords_purge_gateway.purge_group_passwords
+
+    def failing_second_team_purge(group_id, deleted_by_principal_id):
+        if group_id == team_id:
+            team_purges.append(group_id)
+            if len(team_purges) == 2:
+                raise RuntimeError("storage hiccup")
+        return purge(group_id, deleted_by_principal_id)
+
+    monkeypatch.setattr(group_passwords_purge_gateway, "purge_group_passwords", failing_second_team_purge)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert "Could not purge a deleted group again" in caplog.text
+
+
+def test_given_the_new_owner_leaves_during_the_hand_over_when_deleting_the_user_then_it_stops_before_removing_them(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, domain_event_publisher, monkeypatch
+):
+    """Removing the last owner then would leave a group holding passwords without any owner."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+
+    def left_meanwhile(group_id, principal_id):
+        group_member_repository.remove_member(group_id, principal_id)
+        return False
+
+    monkeypatch.setattr(group_member_repository, "promote_to_owner", left_meanwhile)
+
+    with pytest.raises(GroupHandOverFailedError):
+        use_case.execute(
+            DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+        )
+
+    assert user_repository.get_by_id(user_id) is not None
+    assert group_member_repository.is_owner(team_id, user_id)
+    assert domain_event_publisher.get_published_events_of_type(OwnerAddedToGroupEvent) == []

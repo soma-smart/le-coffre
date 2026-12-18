@@ -13,6 +13,8 @@ from identity_access_management_context.application.commands import DeleteUserCo
 from identity_access_management_context.application.use_cases import DeleteUserUseCase, GetUserDeletionPreviewUseCase
 from identity_access_management_context.domain.exceptions import (
     CannotDeleteSoleOwnerOfUsedGroupsException,
+    GroupDecisionNotApplicableError,
+    GroupHandOverFailedError,
     IdentityAccessManagementDomainError,
     UserNotFoundError,
 )
@@ -140,8 +142,10 @@ def delete_user(
     The groups the user is the only owner of and that still hold passwords each need a
     decision in the body, as listed by the deletion preview: `hand_over` makes `new_owner_id`
     their owner (neither the requesting admin nor the deleted user), `delete` deletes the group
-    with the passwords it owns, their shares and one-time links. Without a decision for each,
-    the answer is 409. Groups that are not in use are deleted along with their last owner.
+    with the passwords it owns, their shares and one-time links. The answer is 409 when the
+    decisions do not match these groups, one missing or one too many, as on a retry once some
+    were applied: read the preview again. Groups that are not in use are deleted along with
+    their last owner.
 
     The passwords of the user's personal space are deleted, with their shares and
     one-time links. Returns status code 204 (No Content) on success.
@@ -157,7 +161,11 @@ def delete_user(
         raise HTTPException(status_code=404, detail=str(e)) from e
     except NotAdminError as e:
         raise HTTPException(status_code=403, detail=str(e)) from e
-    except CannotDeleteSoleOwnerOfUsedGroupsException as e:
+    except (
+        CannotDeleteSoleOwnerOfUsedGroupsException,
+        GroupDecisionNotApplicableError,
+        GroupHandOverFailedError,
+    ) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except IdentityAccessManagementDomainError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

@@ -135,6 +135,16 @@ def test_given_the_only_member_of_a_used_group_when_deleted_with_a_hand_over_the
 
     to_self = _delete(admin, leaver_id, [{"group_id": finance_id, "action": "hand_over", "new_owner_id": admin_id}])
     assert to_self.status_code == 400, to_self.text
+    # A decision the groups no longer call for, as on a retry once it was applied: the client refreshes.
+    stale = _delete(
+        admin,
+        leaver_id,
+        [
+            {"group_id": finance_id, "action": "hand_over", "new_owner_id": successor_id},
+            {"group_id": _create_group(admin, "Unrelated"), "action": "delete"},
+        ],
+    )
+    assert stale.status_code == 409, stale.text
 
     deleted = _delete(admin, leaver_id, [{"group_id": finance_id, "action": "hand_over", "new_owner_id": successor_id}])
 
