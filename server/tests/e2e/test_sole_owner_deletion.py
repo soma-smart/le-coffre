@@ -84,3 +84,90 @@ def test_given_a_personal_password_shared_with_a_team_when_its_owner_is_deleted_
     assert admin.delete(f"/api/users/{leaver_id}").status_code == 204
 
     assert reader.get(f"/api/passwords/{password_id}").status_code == 404
+
+
+def _leaver_alone_in_a_used_group(admin, client_factory) -> tuple[str, object, str, str]:
+    leaver_id = _create_user(admin, "leaver")
+    leaver = _login(client_factory, "leaver")
+    finance_id = _create_group(leaver, "Finance")
+    created = leaver.post(
+        "/api/passwords",
+        json={"name": "Bank", "password": "s3cret-value", "folder": "Work", "group_id": finance_id},
+    )
+    assert created.status_code == 201, created.text
+    return leaver_id, leaver, finance_id, created.json()["id"]
+
+
+def _delete(admin, user_id: str, groups: list[dict]):
+    # TestClient.delete takes no body.
+    return admin._request_with_csrf(admin.request, "DELETE", f"/api/users/{user_id}", json={"groups": groups})
+
+
+def test_given_the_only_member_of_a_used_group_when_previewing_their_deletion_then_the_group_is_listed(
+    authenticated_admin_client, client_factory, setup
+):
+    admin = authenticated_admin_client
+    leaver_id, leaver, finance_id, _ = _leaver_alone_in_a_used_group(admin, client_factory)
+    personal_group_id = leaver.get("/api/users/me").json()["personal_group_id"]
+    leaver.post(
+        "/api/passwords",
+        json={"name": "Wiki", "password": "s3cret-value", "folder": "Work", "group_id": personal_group_id},
+    )
+
+    preview = admin.get(f"/api/users/{leaver_id}/deletion-preview")
+
+    assert preview.status_code == 200, preview.text
+    assert preview.json() == {
+        "personal_password_count": 1,
+        "groups": [{"id": finance_id, "name": "Finance", "owned_password_count": 1, "shared_password_count": 0}],
+    }
+    assert leaver.get(f"/api/users/{leaver_id}/deletion-preview").status_code == 403
+
+
+def test_given_the_only_member_of_a_used_group_when_deleted_with_a_hand_over_then_the_new_owner_keeps_its_passwords(
+    authenticated_admin_client, client_factory, setup
+):
+    admin = authenticated_admin_client
+    leaver_id, _, finance_id, password_id = _leaver_alone_in_a_used_group(admin, client_factory)
+    successor_id = _create_user(admin, "successor")
+    successor = _login(client_factory, "successor")
+    admin_id = admin.get("/api/users/me").json()["id"]
+
+    to_self = _delete(admin, leaver_id, [{"group_id": finance_id, "action": "hand_over", "new_owner_id": admin_id}])
+    assert to_self.status_code == 400, to_self.text
+    # A decision the groups no longer call for, as on a retry once it was applied: the client refreshes.
+    stale = _delete(
+        admin,
+        leaver_id,
+        [
+            {"group_id": finance_id, "action": "hand_over", "new_owner_id": successor_id},
+            {"group_id": _create_group(admin, "Unrelated"), "action": "delete"},
+        ],
+    )
+    assert stale.status_code == 409, stale.text
+
+    deleted = _delete(admin, leaver_id, [{"group_id": finance_id, "action": "hand_over", "new_owner_id": successor_id}])
+
+    assert deleted.status_code == 204, deleted.text
+    assert admin.get(f"/api/groups/{finance_id}").json()["owners"] == [successor_id]
+    assert successor.get(f"/api/passwords/{password_id}").status_code == 200
+
+
+def test_given_the_only_member_of_a_used_group_when_deleted_with_the_group_then_its_passwords_go_everywhere(
+    authenticated_admin_client, client_factory, setup
+):
+    admin = authenticated_admin_client
+    leaver_id, leaver, finance_id, password_id = _leaver_alone_in_a_used_group(admin, client_factory)
+    _create_user(admin, "reader")
+    reader = _login(client_factory, "reader")
+    team_id = _create_group(reader, "Team")
+    assert reader.post(f"/api/groups/{team_id}/members", json={"user_id": leaver_id}).status_code == 201
+    shared = leaver.post(f"/api/passwords/{password_id}/share", json={"group_id": team_id})
+    assert shared.status_code in (200, 201), shared.text
+    assert reader.get(f"/api/passwords/{password_id}").status_code == 200
+
+    deleted = _delete(admin, leaver_id, [{"group_id": finance_id, "action": "delete"}])
+
+    assert deleted.status_code == 204, deleted.text
+    assert admin.get(f"/api/groups/{finance_id}").status_code == 404
+    assert reader.get(f"/api/passwords/{password_id}").status_code == 404

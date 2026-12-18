@@ -30,9 +30,12 @@ from .service_account import (
 from .sso_login_response import SsoLoginResponse
 from .start_extension_pairing_response import StartedExtensionPairingResponse
 from .update_user_password_response import UpdateUserPasswordResponse
+from .user_deletion_preview_response import OrphanedGroupPreview, UserDeletionPreviewResponse
 from .validate_user_token_response import ValidateUserTokenResponse
 
 __all__ = [
+    "OrphanedGroupPreview",
+    "UserDeletionPreviewResponse",
     "ExchangedExtensionTokenResponse",
     "ExtensionPairingDetailsResponse",
     "ExtensionTokenSummary",

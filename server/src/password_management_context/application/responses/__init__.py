@@ -1,4 +1,5 @@
 from .get_password_statistic_for_admin_response import GetPasswordStatisticForAdminResponse
+from .group_password_counts import GroupPasswordCounts
 from .list_access_response import (
     GroupAccessResponse,
     ListAccessResponse,
@@ -26,6 +27,7 @@ from .password_metadata_response import PasswordMetadataResponse
 from .password_response import PasswordResponse
 
 __all__ = [
+    "GroupPasswordCounts",
     "PasswordResponse",
     "PasswordMetadataResponse",
     "PasswordFieldsResponse",

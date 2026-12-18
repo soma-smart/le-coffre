@@ -265,5 +265,14 @@ class SqlPasswordPermissionsRepository(SQLBaseRepository, PasswordPermissionsRep
         statement = select(OwnershipTable.resource_id).where(OwnershipTable.group_id == group_id)
         return list(self._session.exec(statement).all())
 
+    def list_password_ids_shared_with(self, group_id: UUID) -> list[UUID]:
+        owned = select(OwnershipTable.resource_id).where(OwnershipTable.group_id == group_id)
+        statement = (
+            select(PermissionsTable.resource_id)
+            .where(PermissionsTable.group_id == group_id, col(PermissionsTable.resource_id).not_in(owned))
+            .distinct()
+        )
+        return list(self._session.exec(statement).all())
+
     def revoke_all_access_held_by_group(self, group_id: UUID) -> None:
         self.execute_and_commit(delete(PermissionsTable).where(col(PermissionsTable.group_id) == group_id))

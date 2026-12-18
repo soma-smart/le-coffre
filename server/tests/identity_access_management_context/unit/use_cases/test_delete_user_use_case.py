@@ -14,15 +14,22 @@ from identity_access_management_context.domain.entities import (
 )
 from identity_access_management_context.domain.events import (
     ExtensionTokenRevokedEvent,
+    GroupDeletedEvent,
+    OwnerAddedToGroupEvent,
     ServiceAccountCreatedEvent,
     ServiceAccountIssuerLeftGroupEvent,
     UserDeletedEvent,
 )
 from identity_access_management_context.domain.exceptions import (
     CannotDeleteSoleOwnerOfUsedGroupsException,
+    CannotHandOverToDeletedUserError,
+    CannotHandOverToSelfError,
+    GroupDecisionNotApplicableError,
+    GroupHandOverFailedError,
+    HandOverRecipientNotFoundError,
     UserNotFoundError,
 )
-from identity_access_management_context.domain.value_objects import TokenCredential
+from identity_access_management_context.domain.value_objects import DeleteOrphanedGroup, HandOverGroup, TokenCredential
 from shared_kernel.adapters.primary.exceptions import NotAdminError
 from shared_kernel.domain.entities import AuthenticatedUser
 from tests.fakes import FakeDomainEventPublisher
@@ -51,6 +58,7 @@ def use_case(
     group_usage_gateway,
     service_account_departure_notice_service,
     group_passwords_purge_gateway,
+    group_event_repository,
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -67,6 +75,7 @@ def use_case(
         group_usage_gateway,
         service_account_departure_notice_service,
         group_passwords_purge_gateway,
+        group_event_repository,
     )
 
 
@@ -684,7 +693,7 @@ def test_given_the_sole_owner_of_groups_still_in_use_when_deleting_them_then_it_
     assert refused.value.group_names == ("Finance", "Payroll")
     assert str(refused.value) == (
         "Cannot delete this user: they are the only owner of 'Finance', 'Payroll'. "
-        "Make another member an owner of these groups first."
+        "Hand each of these groups over to another user or delete it with its passwords."
     )
     assert user_repository.get_by_id(user_id) is not None
     assert all(group_member_repository.is_owner(group_id, user_id) for group_id in [*used, unused])
@@ -789,3 +798,412 @@ def test_given_the_purge_fails_when_deleting_a_user_then_the_account_stays_for_a
 
     assert user_repository.get_by_id(user_id) is not None
     assert group_repository.get_by_id(personal_group_id) is not None
+
+
+# Decisions on the groups the user is the only owner of
+
+
+@pytest.fixture
+def leaver_with_used_team(user_with_personal_space, group_repository, group_member_repository, group_usage_gateway):
+    user_id, _ = user_with_personal_space
+    team_id = _team(group_repository, group_member_repository, user_id, "Payroll")
+    group_usage_gateway._set_usage_to_group(team_id)
+    return user_id, team_id
+
+
+def _colleague(user_repository, name="Carol"):
+    user_id = uuid4()
+    user_repository.save(User(id=user_id, username=name.lower(), email=f"{name.lower()}@example.com", name=name))
+    return user_id
+
+
+ADMIN = AuthenticatedUser(user_id=uuid4(), roles=["admin"])
+
+
+def test_given_a_hand_over_to_a_non_member_when_deleting_the_user_then_the_group_and_its_passwords_stay_with_them(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    group_passwords_purge_gateway,
+    domain_event_publisher,
+    group_event_repository,
+):
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_repository.get_by_id(team_id) is not None
+    assert group_member_repository.is_owner(team_id, carol)
+    assert team_id not in {group_id for group_id, _ in group_passwords_purge_gateway.purged}
+    [promoted] = domain_event_publisher.get_published_events_of_type(OwnerAddedToGroupEvent)
+    assert (promoted.group_id, promoted.user_id, promoted.added_by_user_id) == (team_id, carol, ADMIN.user_id)
+    assert [(entry["event_type"], entry["actor_principal_id"]) for entry in group_event_repository.events] == [
+        ("UserAddedToGroupEvent", ADMIN.user_id),
+        ("OwnerAddedToGroupEvent", ADMIN.user_id),
+    ]
+
+
+def test_given_a_hand_over_to_a_member_when_deleting_the_user_then_they_are_promoted(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, group_event_repository
+):
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    group_member_repository.add_member(team_id, carol, is_owner=False)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+    )
+
+    assert group_member_repository.is_owner(team_id, carol)
+    assert [entry["event_type"] for entry in group_event_repository.events] == ["OwnerAddedToGroupEvent"]
+
+
+def test_given_a_hand_over_when_deleting_the_user_then_the_deletion_records_it(
+    use_case, leaver_with_used_team, user_repository, user_event_repository
+):
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+    )
+
+    [entry] = user_event_repository.events
+    assert entry["event_data"]["handed_over_groups"] == [{"group_id": str(team_id), "new_owner_id": str(carol)}]
+    assert entry["event_data"]["deleted_groups"] == []
+
+
+def test_given_a_deletion_decision_when_deleting_the_user_then_the_group_goes_with_its_passwords(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_repository,
+    group_passwords_purge_gateway,
+    service_account_repository,
+    token_credential_record_repository,
+    domain_event_publisher,
+    user_event_repository,
+):
+    user_id, team_id = leaver_with_used_team
+    account = _service_account_with_token(service_account_repository, token_credential_record_repository, team_id)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_repository.get_by_id(team_id) is None
+    assert (team_id, ADMIN.user_id) in group_passwords_purge_gateway.purged
+    assert not service_account_repository.accounts[account.id].is_active
+    [deleted] = domain_event_publisher.get_published_events_of_type(GroupDeletedEvent)
+    assert (deleted.group_id, deleted.deleted_by_principal_id) == (team_id, ADMIN.user_id)
+    assert user_event_repository.events[0]["event_data"]["deleted_groups"] == [str(team_id)]
+
+
+def test_given_the_purge_of_a_deleted_group_fails_when_deleting_the_user_then_the_account_stays_for_a_retry(
+    use_case, leaver_with_used_team, user_repository, group_repository, group_passwords_purge_gateway
+):
+    user_id, team_id = leaver_with_used_team
+    group_passwords_purge_gateway.failure = RuntimeError("storage hiccup")
+
+    with pytest.raises(RuntimeError):
+        use_case.execute(
+            DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+        )
+
+    assert user_repository.get_by_id(user_id) is not None
+    assert group_repository.get_by_id(team_id) is not None
+
+
+def _refused_without_change(use_case, command, user_repository, group_member_repository, team_id, events, error):
+    with pytest.raises(error):
+        use_case.execute(command)
+    assert user_repository.get_by_id(command.user_id) is not None
+    assert group_member_repository.is_owner(team_id, command.user_id)
+    assert [member.principal_id for member in group_member_repository.get_members(team_id)] == [command.user_id]
+    assert events.published_events == []
+
+
+def test_given_a_hand_over_to_the_requesting_admin_when_deleting_the_user_then_it_is_refused_before_any_change(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, domain_event_publisher
+):
+    user_id, team_id = leaver_with_used_team
+    user_repository.save(User(id=ADMIN.user_id, username="admin", email="admin@example.com", name="Admin"))
+    command = DeleteUserCommand(
+        user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(ADMIN.user_id)}
+    )
+
+    _refused_without_change(
+        use_case,
+        command,
+        user_repository,
+        group_member_repository,
+        team_id,
+        domain_event_publisher,
+        CannotHandOverToSelfError,
+    )
+
+
+def test_given_a_hand_over_to_the_deleted_user_when_deleting_them_then_it_is_refused_before_any_change(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, domain_event_publisher
+):
+    user_id, team_id = leaver_with_used_team
+    command = DeleteUserCommand(
+        user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(user_id)}
+    )
+
+    _refused_without_change(
+        use_case,
+        command,
+        user_repository,
+        group_member_repository,
+        team_id,
+        domain_event_publisher,
+        CannotHandOverToDeletedUserError,
+    )
+
+
+def test_given_a_hand_over_to_an_unknown_user_when_deleting_the_user_then_it_is_refused_before_any_change(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, domain_event_publisher
+):
+    user_id, team_id = leaver_with_used_team
+    command = DeleteUserCommand(
+        user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(uuid4())}
+    )
+
+    _refused_without_change(
+        use_case,
+        command,
+        user_repository,
+        group_member_repository,
+        team_id,
+        domain_event_publisher,
+        HandOverRecipientNotFoundError,
+    )
+
+
+@pytest.mark.parametrize("kind", ["co_owned", "unused", "unknown"])
+def test_given_a_decision_on_a_group_that_needs_none_when_deleting_the_user_then_it_is_refused_before_any_change(
+    kind,
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    group_usage_gateway,
+    domain_event_publisher,
+):
+    """Handing over is only offered for the groups the deletion would leave without owner."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    if kind == "co_owned":
+        other = _team(group_repository, group_member_repository, user_id, "Shared", co_owner=True)
+        group_usage_gateway._set_usage_to_group(other)
+    elif kind == "unused":
+        other = _team(group_repository, group_member_repository, user_id, "Empty")
+    else:
+        other = uuid4()
+    command = DeleteUserCommand(
+        user_id=user_id,
+        requesting_user=ADMIN,
+        group_decisions={team_id: DeleteOrphanedGroup(), other: HandOverGroup(carol)},
+    )
+
+    _refused_without_change(
+        use_case,
+        command,
+        user_repository,
+        group_member_repository,
+        team_id,
+        domain_event_publisher,
+        GroupDecisionNotApplicableError,
+    )
+    assert not group_member_repository.is_member(other, carol)
+
+
+def test_given_a_used_group_left_without_decision_when_deleting_the_user_then_it_is_still_refused(
+    use_case, leaver_with_used_team, user_repository, group_repository, group_member_repository, group_usage_gateway
+):
+    user_id, team_id = leaver_with_used_team
+    other = _team(group_repository, group_member_repository, user_id, "Finance")
+    group_usage_gateway._set_usage_to_group(other)
+
+    with pytest.raises(CannotDeleteSoleOwnerOfUsedGroupsException) as refused:
+        use_case.execute(
+            DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+        )
+
+    assert refused.value.group_names == ("Finance",)
+    assert group_repository.get_by_id(team_id) is not None
+
+
+def test_given_a_group_to_delete_gains_another_owner_meanwhile_when_deleting_the_user_then_it_is_kept(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    group_passwords_purge_gateway,
+    one_time_link_revocation_gateway,
+    user_event_repository,
+    monkeypatch,
+):
+    """Its passwords now belong to someone else too: the decision no longer holds."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    revoke = one_time_link_revocation_gateway.revoke_all_for_user
+
+    def promoted_meanwhile(principal_id):
+        group_member_repository.add_member(team_id, carol, is_owner=True)
+        return revoke(principal_id)
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_all_for_user", promoted_meanwhile)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_repository.get_by_id(team_id) is not None
+    assert group_member_repository.is_owner(team_id, carol)
+    assert team_id not in {group_id for group_id, _ in group_passwords_purge_gateway.purged}
+    assert user_event_repository.events[0]["event_data"]["deleted_groups"] == []
+
+
+def test_given_a_deletion_decision_when_deleting_the_user_then_a_last_purge_runs_once_the_group_is_gone(
+    use_case, leaver_with_used_team, group_repository, group_passwords_purge_gateway, monkeypatch
+):
+    """A password created in it meanwhile would otherwise outlive the group."""
+    user_id, team_id = leaver_with_used_team
+    group_present_at_each_purge = []
+    purge = group_passwords_purge_gateway.purge_group_passwords
+
+    def recording_purge(group_id, deleted_by_principal_id):
+        if group_id == team_id:
+            group_present_at_each_purge.append(group_repository.get_by_id(team_id) is not None)
+        return purge(group_id, deleted_by_principal_id)
+
+    monkeypatch.setattr(group_passwords_purge_gateway, "purge_group_passwords", recording_purge)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert group_present_at_each_purge == [True, False]
+
+
+def test_given_the_last_purge_of_a_deleted_group_fails_when_deleting_the_user_then_the_deletion_still_completes(
+    use_case, leaver_with_used_team, user_repository, group_passwords_purge_gateway, monkeypatch, caplog
+):
+    user_id, team_id = leaver_with_used_team
+    team_purges = []
+    purge = group_passwords_purge_gateway.purge_group_passwords
+
+    def failing_second_team_purge(group_id, deleted_by_principal_id):
+        if group_id == team_id:
+            team_purges.append(group_id)
+            if len(team_purges) == 2:
+                raise RuntimeError("storage hiccup")
+        return purge(group_id, deleted_by_principal_id)
+
+    monkeypatch.setattr(group_passwords_purge_gateway, "purge_group_passwords", failing_second_team_purge)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert "Could not purge a deleted group again" in caplog.text
+
+
+def test_given_the_new_owner_leaves_during_the_hand_over_when_deleting_the_user_then_it_stops_before_removing_them(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, domain_event_publisher, monkeypatch
+):
+    """Removing the last owner then would leave a group holding passwords without any owner."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+
+    def left_meanwhile(group_id, principal_id):
+        group_member_repository.remove_member(group_id, principal_id)
+        return False
+
+    monkeypatch.setattr(group_member_repository, "promote_to_owner", left_meanwhile)
+
+    with pytest.raises(GroupHandOverFailedError):
+        use_case.execute(
+            DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+        )
+
+    assert user_repository.get_by_id(user_id) is not None
+    assert group_member_repository.is_owner(team_id, user_id)
+    assert domain_event_publisher.get_published_events_of_type(OwnerAddedToGroupEvent) == []
+
+
+def test_given_the_new_owner_was_promoted_meanwhile_when_handing_over_then_no_second_promotion_is_recorded(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, domain_event_publisher, monkeypatch
+):
+    """Someone else already made them owner and recorded it, as AddOwnerToGroupUseCase would."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    group_member_repository.add_member(team_id, carol, is_owner=False)
+    promote = group_member_repository.promote_to_owner
+
+    def promoted_meanwhile(group_id, principal_id):
+        promote(group_id, principal_id)
+        return False
+
+    monkeypatch.setattr(group_member_repository, "promote_to_owner", promoted_meanwhile)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_member_repository.is_owner(team_id, carol)
+    assert domain_event_publisher.get_published_events_of_type(OwnerAddedToGroupEvent) == []
+
+
+def test_given_a_deleted_group_with_other_members_when_deleting_the_user_then_their_unreadable_links_are_revoked(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, one_time_link_revocation_gateway
+):
+    """They lose the passwords shared with the group, as when leaving it."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    group_member_repository.add_member(team_id, carol, is_owner=False)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == [carol]
+
+
+def test_given_revoking_a_member_s_links_fails_when_deleting_the_user_then_the_deletion_still_completes(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_member_repository,
+    one_time_link_revocation_gateway,
+    monkeypatch,
+    caplog,
+):
+    user_id, team_id = leaver_with_used_team
+    group_member_repository.add_member(team_id, _colleague(user_repository), is_owner=False)
+
+    def failing(principal_id):
+        raise RuntimeError("storage hiccup")
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_unreadable_for_user", failing)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert "Could not revoke one-time links" in caplog.text

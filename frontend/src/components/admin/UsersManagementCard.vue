@@ -4,12 +4,14 @@ import { useToast } from 'primevue'
 import { useI18n } from 'vue-i18n'
 import CreateUserModal from '@/components/modals/CreateUserModal.vue'
 import ConfirmationModal from '@/components/modals/ConfirmationModal.vue'
+import DeleteUserModal from '@/components/modals/DeleteUserModal.vue'
 import UserHistoryModal from '@/components/modals/UserHistoryModal.vue'
 import type { User } from '@/domain/user/User'
 import { isUserAdmin as isUserAdminFromDomain } from '@/domain/user/User'
 import { UserDomainError } from '@/domain/user/errors'
 import { ExtensionDomainError } from '@/domain/extension/errors'
 import { useContainer } from '@/plugins/container'
+import { useUserStore } from '@/stores/user'
 import { buildPageReportTemplate } from '@/utils/dataTablePageReport'
 
 const toast = useToast()
@@ -32,8 +34,14 @@ const userToPromote = ref<User | null>(null)
 
 // Delete user state
 const showDeleteUserModal = ref(false)
-const deletingUserId = ref<string | null>(null)
 const userToDelete = ref<User | null>(null)
+const userStore = useUserStore()
+// A group is never handed over to the user leaving nor to the admin deleting them.
+const handOverCandidates = computed(() =>
+  users.value.filter(
+    (user) => user.id !== userToDelete.value?.id && user.id !== userStore.currentUser?.id,
+  ),
+)
 
 // Disconnect extensions state
 const showDisconnectExtensionsModal = ref(false)
@@ -57,18 +65,10 @@ const promoteModalDescription = computed(() => {
   return t('components.admin.users.promoteDescription')
 })
 
-const deleteModalQuestion = computed(() => {
-  return t('components.admin.users.deleteQuestion', { username: userToDelete.value?.username })
-})
-
 const disconnectExtensionsModalQuestion = computed(() => {
   return t('components.admin.users.disconnectExtensionsQuestion', {
     username: userToDisconnectExtensions.value?.username,
   })
-})
-
-const deleteModalDescription = computed(() => {
-  return t('components.admin.users.deleteDescription')
 })
 
 // Fetch users
@@ -135,36 +135,15 @@ const showDeleteModal = (user: User) => {
   showDeleteUserModal.value = true
 }
 
-const handleDeleteConfirmed = async () => {
-  if (!userToDelete.value) return
-
-  const userId = userToDelete.value.id
-  const username = userToDelete.value.username
-
-  deletingUserId.value = userId
-  try {
-    await userUseCases.delete.execute({ userId })
-    toast.add({
-      severity: 'success',
-      summary: t('common.success'),
-      detail: t('components.admin.users.deletedDetail', { username }),
-      life: 5000,
-    })
-    await fetchUsers()
-  } catch (error: unknown) {
-    console.error('Failed to delete user:', error)
-    const detail =
-      error instanceof UserDomainError ? error.message : t('components.admin.users.deleteFailed')
-    toast.add({
-      severity: 'error',
-      summary: t('common.error'),
-      detail,
-      life: 5000,
-    })
-  } finally {
-    deletingUserId.value = null
-    userToDelete.value = null
-  }
+const handleUserDeleted = async (user: User) => {
+  toast.add({
+    severity: 'success',
+    summary: t('common.success'),
+    detail: t('components.admin.users.deletedDetail', { username: user.username }),
+    life: 5000,
+  })
+  userToDelete.value = null
+  await fetchUsers()
 }
 
 // Disconnect every browser extension of a user. The administrator's lever for
@@ -344,7 +323,6 @@ onMounted(() => {
                 size="small"
                 severity="danger"
                 outlined
-                :loading="deletingUserId === slotProps.data.id"
                 :disabled="isAdmin(slotProps.data)"
                 @click="showDeleteModal(slotProps.data)"
               />
@@ -370,18 +348,12 @@ onMounted(() => {
         @confirm="handlePromoteConfirmed"
       />
 
-      <!-- Delete User Confirmation Modal -->
-      <ConfirmationModal
+      <!-- Delete User Modal -->
+      <DeleteUserModal
         v-model:visible="showDeleteUserModal"
-        :title="t('components.admin.users.deleteDialogTitle')"
-        :question="deleteModalQuestion"
-        :description="deleteModalDescription"
-        :confirm-label="t('components.admin.users.deleteButton')"
-        :cancel-label="t('common.cancel')"
-        severity="danger"
-        icon="pi pi-trash"
-        :countdown-seconds="3"
-        @confirm="handleDeleteConfirmed"
+        :user="userToDelete"
+        :candidates="handOverCandidates"
+        @deleted="handleUserDeleted"
       />
 
       <!-- Disconnect Extensions Confirmation Modal -->

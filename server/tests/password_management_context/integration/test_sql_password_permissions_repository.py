@@ -282,6 +282,22 @@ def test_should_list_only_the_passwords_a_group_owns(sql_password_permissions_re
     assert sql_password_permissions_repository.list_password_ids_owned_by(group_id) == [owned]
 
 
+# Method: list_password_ids_shared_with
+def test_should_list_each_password_shared_with_a_group_once_and_not_its_own(sql_password_permissions_repository):
+    group_id, other_group_id = uuid4(), uuid4()
+    owned, shared, expired, foreign = uuid4(), uuid4(), uuid4(), uuid4()
+    sql_password_permissions_repository.set_owner(group_id, owned)
+    for password_id in (shared, expired, foreign):
+        sql_password_permissions_repository.set_owner(other_group_id, password_id)
+    sql_password_permissions_repository.grant_access(group_id, owned, PasswordPermission.READ)
+    sql_password_permissions_repository.grant_access(group_id, shared, PasswordPermission.READ)
+    sql_password_permissions_repository.grant_access(
+        group_id, expired, PasswordPermission.READ, expires_at=datetime.now(UTC) - timedelta(days=1)
+    )
+
+    assert set(sql_password_permissions_repository.list_password_ids_shared_with(group_id)) == {shared, expired}
+
+
 # Method: revoke_all_access_held_by_group
 def test_should_remove_the_shares_a_group_received_and_nothing_else(sql_password_permissions_repository):
     group_id, other_group_id = uuid4(), uuid4()

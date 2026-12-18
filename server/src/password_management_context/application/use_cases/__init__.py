@@ -3,6 +3,7 @@ from .access.list_access_use_case import ListAccessUseCase
 from .access.share_access_use_case import ShareAccessUseCase
 from .access.unshare_access_use_case import UnshareAccessUseCase
 from .access.update_share_expiration_use_case import UpdateShareExpirationUseCase
+from .count_group_passwords_use_case import CountGroupPasswordsUseCase
 from .create_password_use_case import CreatePasswordUseCase
 from .delete_password_use_case import DeletePasswordUseCase
 from .get_password_statistic_for_admin_use_case import GetPasswordStatisticForAdminUseCase
@@ -26,6 +27,7 @@ from .purge_group_passwords_use_case import PurgeGroupPasswordsUseCase
 from .update_password_use_case import UpdatePasswordUseCase
 
 __all__ = [
+    "CountGroupPasswordsUseCase",
     "CreatePasswordUseCase",
     "GetPasswordUseCase",
     "ListPasswordsUseCase",
