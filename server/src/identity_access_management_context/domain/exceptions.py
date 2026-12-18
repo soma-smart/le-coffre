@@ -235,6 +235,38 @@ class CannotDeleteSoleOwnerOfUsedGroupsException(IdentityAccessManagementDomainE
         )
 
 
+class GroupDecisionNotApplicableError(IdentityAccessManagementDomainError):
+    """Raised when a user deletion carries a decision for a group it does not leave without owner"""
+
+    def __init__(self, group_id: UUID):
+        self.group_id = group_id
+        super().__init__(
+            f"Group {group_id} is not a group this deletion leaves without owner: only those take a decision."
+        )
+
+
+class CannotHandOverToSelfError(IdentityAccessManagementDomainError):
+    """Raised when an admin deleting a user hands one of their groups over to themself"""
+
+    def __init__(self):
+        super().__init__("A group cannot be handed over to the admin deleting its owner: choose another user.")
+
+
+class CannotHandOverToDeletedUserError(IdentityAccessManagementDomainError):
+    """Raised when a group is handed over to the very user being deleted"""
+
+    def __init__(self):
+        super().__init__("A group cannot be handed over to the user being deleted.")
+
+
+class HandOverRecipientNotFoundError(IdentityAccessManagementDomainError):
+    """Raised when the user a group is handed over to does not exist"""
+
+    def __init__(self, user_id: UUID):
+        self.user_id = user_id
+        super().__init__(f"User {user_id} to hand the group over to was not found.")
+
+
 # Admin-related exceptions
 class AdminNotFoundException(IdentityAccessManagementDomainError):
     pass
