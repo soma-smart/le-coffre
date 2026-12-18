@@ -1,5 +1,6 @@
 from .access_token import AccessToken
 from .email_address import EmailAddress
+from .orphaned_group_decision import DeleteOrphanedGroup, HandOverGroup, OrphanedGroupDecision
 from .pairing_user_code import PairingUserCode
 from .password_credential import PasswordCredential
 from .pkce_challenge import S256, PkceChallenge, PkceVerifier
@@ -10,6 +11,9 @@ from .sso_credential import SSOCredential
 from .token_credential import TokenCredential
 
 __all__ = [
+    "DeleteOrphanedGroup",
+    "HandOverGroup",
+    "OrphanedGroupDecision",
     "AccessToken",
     "EmailAddress",
     "PasswordCredential",

@@ -99,6 +99,10 @@ class PasswordPermissionsRepository(Protocol):
         """The passwords this group owns"""
         ...
 
+    def list_password_ids_shared_with(self, group_id: UUID) -> list[UUID]:
+        """The passwords other groups shared with this one, expired shares included until purged"""
+        ...
+
     def revoke_all_access_held_by_group(self, group_id: UUID) -> None:
         """Remove every share this group received on other groups' passwords"""
         ...
