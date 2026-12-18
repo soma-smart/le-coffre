@@ -15,7 +15,7 @@ import {
 } from '@/domain/user/User'
 import {
   IncorrectOldPasswordError,
-  UserDeletionNeedsDecisionsError,
+  UserDeletionOutdatedError,
   UserNotFoundError,
 } from '@/domain/user/errors'
 
@@ -148,7 +148,7 @@ export class InMemoryUserRepository implements UserRepository {
       (group) => !decided.has(group.id),
     )
     if (undecided.length > 0) {
-      throw new UserDeletionNeedsDecisionsError(
+      throw new UserDeletionOutdatedError(
         `Cannot delete this user: they are the only owner of ${undecided.map((group) => `'${group.name}'`).join(', ')}.`,
       )
     }

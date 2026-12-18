@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DeleteUserUseCase } from '@/application/user/DeleteUser'
 import { InMemoryUserRepository } from '@/infrastructure/in_memory/InMemoryUserRepository'
-import { UserDeletionNeedsDecisionsError, UserNotFoundError } from '@/domain/user/errors'
+import { UserDeletionOutdatedError, UserNotFoundError } from '@/domain/user/errors'
 
 const leaver = {
   id: 'u1',
@@ -59,7 +59,7 @@ describe('DeleteUserUseCase', () => {
       .seedDeletionPreview('u1', { personalPasswordCount: 0, groups: [payroll] })
 
     await expect(new DeleteUserUseCase(repo).execute({ userId: 'u1' })).rejects.toBeInstanceOf(
-      UserDeletionNeedsDecisionsError,
+      UserDeletionOutdatedError,
     )
     expect(await repo.list()).toHaveLength(1)
   })

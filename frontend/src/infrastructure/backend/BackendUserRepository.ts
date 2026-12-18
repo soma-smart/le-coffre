@@ -37,7 +37,7 @@ import type {
 import {
   IncorrectOldPasswordError,
   TooManyPasswordAttemptsError,
-  UserDeletionNeedsDecisionsError,
+  UserDeletionOutdatedError,
   UserDomainError,
   UserNotFoundError,
 } from '@/domain/user/errors'
@@ -139,7 +139,7 @@ export class BackendUserRepository implements UserRepository {
       body: toDeleteUserRequest(decisions),
     })
     if (response.response?.status === 409) {
-      throw new UserDeletionNeedsDecisionsError(
+      throw new UserDeletionOutdatedError(
         extractDetail(response.error) ?? 'Some groups need a decision',
       )
     }
