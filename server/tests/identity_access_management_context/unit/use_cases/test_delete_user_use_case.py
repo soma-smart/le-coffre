@@ -693,7 +693,7 @@ def test_given_the_sole_owner_of_groups_still_in_use_when_deleting_them_then_it_
     assert refused.value.group_names == ("Finance", "Payroll")
     assert str(refused.value) == (
         "Cannot delete this user: they are the only owner of 'Finance', 'Payroll'. "
-        "Make another member an owner of these groups first."
+        "Hand each of these groups over to another user or delete it with its passwords."
     )
     assert user_repository.get_by_id(user_id) is not None
     assert all(group_member_repository.is_owner(group_id, user_id) for group_id in [*used, unused])
@@ -1143,3 +1143,67 @@ def test_given_the_new_owner_leaves_during_the_hand_over_when_deleting_the_user_
     assert user_repository.get_by_id(user_id) is not None
     assert group_member_repository.is_owner(team_id, user_id)
     assert domain_event_publisher.get_published_events_of_type(OwnerAddedToGroupEvent) == []
+
+
+def test_given_the_new_owner_was_promoted_meanwhile_when_handing_over_then_no_second_promotion_is_recorded(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, domain_event_publisher, monkeypatch
+):
+    """Someone else already made them owner and recorded it, as AddOwnerToGroupUseCase would."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    group_member_repository.add_member(team_id, carol, is_owner=False)
+    promote = group_member_repository.promote_to_owner
+
+    def promoted_meanwhile(group_id, principal_id):
+        promote(group_id, principal_id)
+        return False
+
+    monkeypatch.setattr(group_member_repository, "promote_to_owner", promoted_meanwhile)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert group_member_repository.is_owner(team_id, carol)
+    assert domain_event_publisher.get_published_events_of_type(OwnerAddedToGroupEvent) == []
+
+
+def test_given_a_deleted_group_with_other_members_when_deleting_the_user_then_their_unreadable_links_are_revoked(
+    use_case, leaver_with_used_team, user_repository, group_member_repository, one_time_link_revocation_gateway
+):
+    """They lose the passwords shared with the group, as when leaving it."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    group_member_repository.add_member(team_id, carol, is_owner=False)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == [carol]
+
+
+def test_given_revoking_a_member_s_links_fails_when_deleting_the_user_then_the_deletion_still_completes(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_member_repository,
+    one_time_link_revocation_gateway,
+    monkeypatch,
+    caplog,
+):
+    user_id, team_id = leaver_with_used_team
+    group_member_repository.add_member(team_id, _colleague(user_repository), is_owner=False)
+
+    def failing(principal_id):
+        raise RuntimeError("storage hiccup")
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_unreadable_for_user", failing)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: DeleteOrphanedGroup()})
+    )
+
+    assert user_repository.get_by_id(user_id) is None
+    assert "Could not revoke one-time links" in caplog.text

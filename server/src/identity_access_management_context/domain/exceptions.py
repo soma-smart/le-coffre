@@ -224,7 +224,7 @@ class CannotDeleteSoleOwnerOfUsedGroupsException(IdentityAccessManagementDomainE
         names = ", ".join(f"'{name}'" for name in self.group_names)
         super().__init__(
             f"Cannot delete this user: they are the only owner of {names}. "
-            "Make another member an owner of these groups first."
+            "Hand each of these groups over to another user or delete it with its passwords."
         )
 
 
