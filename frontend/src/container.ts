@@ -76,6 +76,7 @@ import { RemovePreferenceUseCase } from '@/application/preferences/RemovePrefere
 import { WritePreferenceUseCase } from '@/application/preferences/WritePreference'
 import { CreateUserUseCase } from '@/application/user/CreateUser'
 import { DeleteUserUseCase } from '@/application/user/DeleteUser'
+import { GetUserDeletionPreviewUseCase } from '@/application/user/GetUserDeletionPreview'
 import { GetCurrentUserUseCase } from '@/application/user/GetCurrentUser'
 import { GetUserUseCase } from '@/application/user/GetUser'
 import { ListUserPasswordEventsUseCase } from '@/application/user/ListUserPasswordEvents'
@@ -142,6 +143,7 @@ export interface Container {
     create: CreateUserUseCase
     update: UpdateUserUseCase
     updatePassword: UpdateUserPasswordUseCase
+    getDeletionPreview: GetUserDeletionPreviewUseCase
     delete: DeleteUserUseCase
     promoteToAdmin: PromoteUserToAdminUseCase
     listPasswordEvents: ListUserPasswordEventsUseCase
@@ -244,6 +246,7 @@ export function buildContainer(ports: Ports): Container {
       create: new CreateUserUseCase(ports.userRepository),
       update: new UpdateUserUseCase(ports.userRepository),
       updatePassword: new UpdateUserPasswordUseCase(ports.userRepository),
+      getDeletionPreview: new GetUserDeletionPreviewUseCase(ports.userRepository),
       delete: new DeleteUserUseCase(ports.userRepository),
       promoteToAdmin: new PromoteUserToAdminUseCase(ports.userRepository),
       listPasswordEvents: new ListUserPasswordEventsUseCase(ports.userRepository),

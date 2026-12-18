@@ -75,3 +75,14 @@ export class TooManyPasswordAttemptsError extends UserDomainError {
     this.name = 'TooManyPasswordAttemptsError'
   }
 }
+
+/**
+ * Deleting the user would leave a group in use without owner, and no decision
+ * was given for it: typically one that appeared since the preview was loaded.
+ */
+export class UserDeletionNeedsDecisionsError extends UserDomainError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UserDeletionNeedsDecisionsError'
+  }
+}
