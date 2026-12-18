@@ -47,7 +47,7 @@ export interface UserRepository {
   update(input: UpdateUserInput): Promise<void>
   updatePassword(input: UpdateUserPasswordInput): Promise<void>
   getDeletionPreview(userId: string): Promise<UserDeletionPreview>
-  /** One decision per group of the preview, or UserDeletionNeedsDecisionsError. */
+  /** One decision per group of the preview, or UserDeletionOutdatedError. */
   delete(userId: string, decisions?: OrphanedGroupDecision[]): Promise<void>
   promoteToAdmin(userId: string): Promise<void>
   listPasswordEvents(

@@ -77,12 +77,13 @@ export class TooManyPasswordAttemptsError extends UserDomainError {
 }
 
 /**
- * Deleting the user would leave a group in use without owner, and no decision
- * was given for it: typically one that appeared since the preview was loaded.
+ * The decisions sent with a deletion no longer match the groups it leaves
+ * without owner: one appeared or changed since the preview was loaded, or a
+ * failed attempt already applied some. Reading the preview again resolves it.
  */
-export class UserDeletionNeedsDecisionsError extends UserDomainError {
+export class UserDeletionOutdatedError extends UserDomainError {
   constructor(message: string) {
     super(message)
-    this.name = 'UserDeletionNeedsDecisionsError'
+    this.name = 'UserDeletionOutdatedError'
   }
 }

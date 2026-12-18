@@ -3,7 +3,7 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useToast } from 'primevue'
 import { useI18n } from 'vue-i18n'
 import type { OrphanedGroupDecision, User, UserDeletionPreview } from '@/domain/user/User'
-import { UserDeletionNeedsDecisionsError, UserDomainError } from '@/domain/user/errors'
+import { UserDeletionOutdatedError, UserDomainError } from '@/domain/user/errors'
 import { useContainer } from '@/plugins/container'
 
 const visible = defineModel<boolean>('visible', { required: true })
@@ -72,18 +72,30 @@ const deleteButtonLabel = computed(() => {
 
 const descriptionLines = computed(() => t('components.admin.users.deleteDescription').split('\n'))
 
+// Each load bumps it, and so does closing: an answer for an older request is dropped.
+let previewRequest = 0
+
+function forgetPreview() {
+  previewRequest++
+  preview.value = null
+  loading.value = false
+}
+
 async function loadPreview() {
   if (!props.user) return
+  const request = ++previewRequest
   loading.value = true
   preview.value = null
   try {
     const loaded = await userUseCases.getDeletionPreview.execute({ userId: props.user.id })
+    if (request !== previewRequest) return
     for (const key of Object.keys(choices)) delete choices[key]
     for (const group of loaded.groups) {
       choices[group.id] = { action: null, newOwnerId: null, confirmed: false }
     }
     preview.value = loaded
   } catch (error: unknown) {
+    if (request !== previewRequest) return
     console.error('Failed to load the deletion preview:', error)
     toast.add({
       severity: 'error',
@@ -96,18 +108,19 @@ async function loadPreview() {
     })
     visible.value = false
   } finally {
-    loading.value = false
+    if (request === previewRequest) loading.value = false
   }
 }
 
 watch(
-  visible,
-  (isVisible) => {
+  [visible, () => props.user?.id],
+  ([isVisible]) => {
     if (isVisible) {
       startCountdown()
       void loadPreview()
     } else {
       stopCountdown()
+      forgetPreview()
     }
   },
   { immediate: true },
@@ -145,11 +158,11 @@ async function handleDelete() {
     visible.value = false
     emit('deleted', user)
   } catch (error: unknown) {
-    if (error instanceof UserDeletionNeedsDecisionsError) {
+    if (error instanceof UserDeletionOutdatedError) {
       toast.add({
         severity: 'warn',
         summary: t('common.error'),
-        detail: t('components.admin.users.deleteNeedsDecisions'),
+        detail: t('components.admin.users.deleteOutdated'),
         life: 5000,
       })
       await loadPreview()
@@ -237,6 +250,7 @@ async function handleDelete() {
                   <RadioButton
                     v-model="choices[group.id]!.action"
                     :inputId="`hand-over-${group.id}`"
+                    :name="`decision-${group.id}`"
                     value="hand_over"
                     :disabled="deleting"
                   />
@@ -255,6 +269,9 @@ async function handleDelete() {
                     optionValue="id"
                     filter
                     :placeholder="t('components.admin.users.handOverPlaceholder')"
+                    :ariaLabel="
+                      t('components.admin.users.handOverSelectLabel', { group: group.name })
+                    "
                     :disabled="deleting"
                     :data-testid="`new-owner-${group.id}`"
                   />
@@ -267,6 +284,7 @@ async function handleDelete() {
                   <RadioButton
                     v-model="choices[group.id]!.action"
                     :inputId="`delete-group-${group.id}`"
+                    :name="`decision-${group.id}`"
                     value="delete"
                     :disabled="deleting"
                   />

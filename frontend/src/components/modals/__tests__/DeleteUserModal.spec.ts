@@ -43,13 +43,14 @@ const DialogStub = defineComponent({
 
 // Plain inputs stand in for PrimeVue's, which are awkward to drive from a test.
 const RadioButtonStub = defineComponent({
-  props: ['modelValue', 'value', 'inputId'],
+  props: ['modelValue', 'value', 'inputId', 'name'],
   emits: ['update:modelValue'],
   setup(props, { emit }) {
     return () =>
       h('input', {
         type: 'radio',
         id: props.inputId,
+        name: props.name,
         checked: props.modelValue === props.value,
         onChange: () => emit('update:modelValue', props.value),
       })
@@ -57,7 +58,7 @@ const RadioButtonStub = defineComponent({
 })
 
 const SelectStub = defineComponent({
-  props: ['modelValue', 'options'],
+  props: ['modelValue', 'options', 'ariaLabel'],
   emits: ['update:modelValue'],
   setup(props, { emit, attrs }) {
     return () =>
@@ -65,6 +66,7 @@ const SelectStub = defineComponent({
         'select',
         {
           'data-testid': attrs['data-testid'],
+          'aria-label': props.ariaLabel,
           onChange: (event: Event) =>
             emit('update:modelValue', (event.target as HTMLSelectElement).value),
         },
@@ -93,11 +95,20 @@ const CheckboxStub = defineComponent({
   },
 })
 
-async function mountModal(preview: UserDeletionPreview) {
-  const userRepository = new InMemoryUserRepository()
-    .seed(leaver)
-    .seed(carol)
-    .seedDeletionPreview(leaver.id, preview)
+/** Answers each preview request only when the test says so. */
+class DeferredPreviewRepository extends InMemoryUserRepository {
+  readonly pending: { userId: string; resolve: (preview: UserDeletionPreview) => void }[] = []
+
+  async getDeletionPreview(userId: string): Promise<UserDeletionPreview> {
+    return new Promise((resolve) => this.pending.push({ userId, resolve }))
+  }
+}
+
+async function mountModal(
+  preview: UserDeletionPreview,
+  userRepository: InMemoryUserRepository = new InMemoryUserRepository(),
+) {
+  userRepository.seed(leaver).seed(carol).seedDeletionPreview(leaver.id, preview)
   const { pinia, container } = createTestContext({ userRepository })
   const wrapper = mount(DeleteUserModal, {
     props: { visible: true, user: leaver, candidates: [carol] },
@@ -200,5 +211,37 @@ describe('DeleteUserModal', () => {
     expect(wrapper.find('[data-testid="orphaned-group-finance"]').exists()).toBe(true)
     expect((deleteButton(wrapper).element as HTMLButtonElement).disabled).toBe(true)
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn' }))
+  })
+
+  it('ignores a preview that answers after the dialog moved on to another user', async () => {
+    const repository = new DeferredPreviewRepository()
+    const { wrapper } = await mountModal({ personalPasswordCount: 0, groups: [] }, repository)
+    const first = repository.pending[0]!
+
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ user: carol, visible: true })
+    const second = repository.pending[1]!
+    second.resolve({ personalPasswordCount: 7, groups: [] })
+    await flushPromises()
+    first.resolve({ personalPasswordCount: 1, groups: [payroll] })
+    await flushPromises()
+
+    expect(second.userId).toBe(carol.id)
+    expect(wrapper.find('[data-testid="personal-passwords"]').text()).toContain('7')
+    expect(wrapper.find('[data-testid="orphaned-group-payroll"]').exists()).toBe(false)
+  })
+
+  it('names each decision group and its new owner field', async () => {
+    const { wrapper } = await mountModal({ personalPasswordCount: 0, groups: [payroll] })
+    await wrapper.find('#hand-over-payroll').trigger('change')
+
+    const radios = wrapper.findAll('input[type="radio"]')
+    expect(radios.map((radio) => radio.attributes('name'))).toEqual([
+      'decision-payroll',
+      'decision-payroll',
+    ])
+    expect(wrapper.find('[data-testid="new-owner-payroll"]').attributes('aria-label')).toContain(
+      'Payroll',
+    )
   })
 })
