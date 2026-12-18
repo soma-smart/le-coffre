@@ -41,6 +41,7 @@ from identity_access_management_context.domain.exceptions import (
 from identity_access_management_context.domain.value_objects import HandOverGroup
 from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
+from shared_kernel.domain.entities import DomainEvent
 from shared_kernel.domain.services import AdminPermissionChecker
 
 logger = logging.getLogger(__name__)
@@ -185,6 +186,13 @@ class DeleteUserUseCase(TracedUseCase):
         for group in deleted_by_decision:
             self._group_passwords_purge_gateway.purge_group_passwords(group.id, command.requesting_user.user_id)
 
+        # They lose the passwords shared with these groups, so their links on them go too, as on leaving.
+        left_behind = {
+            member.principal_id
+            for group in deleted_by_decision
+            for member in self.group_member_repository.get_members(group.id)
+            if member.principal_id != user_id
+        }
         for group in orphaned_groups:
             self.group_member_repository.delete_by_group_id(group.id)
             self.group_repository.delete_group(group.id)
@@ -199,6 +207,13 @@ class DeleteUserUseCase(TracedUseCase):
                 self._group_passwords_purge_gateway.purge_group_passwords(group.id, command.requesting_user.user_id)
             except Exception:
                 logger.exception("Could not purge a deleted group again", extra={"group_id": str(group.id)})
+        for member_id in left_behind:
+            try:
+                self._one_time_link_revocation_gateway.revoke_unreadable_for_user(member_id)
+            except Exception:
+                logger.exception(
+                    "Could not revoke one-time links after a group deletion", extra={"user_id": str(member_id)}
+                )
 
         # Remove user from all remaining groups (including as owner/member) in one operation
         self.group_member_repository.remove_principal_from_all_groups(user_id)
@@ -270,9 +285,11 @@ class DeleteUserUseCase(TracedUseCase):
                 admin_id,
                 event_data,
             )
-        promoted = self.group_member_repository.promote_to_owner(group.id, new_owner_id)
-        # They left meanwhile: going on would remove the last owner of a group holding passwords.
-        if not promoted and not self.group_member_repository.is_owner(group.id, new_owner_id):
+        if not self.group_member_repository.promote_to_owner(group.id, new_owner_id):
+            # Already promoted meanwhile, and recorded by whoever did it.
+            if self.group_member_repository.is_owner(group.id, new_owner_id):
+                return
+            # They left meanwhile: going on would remove the last owner of a group holding passwords.
             raise GroupHandOverFailedError(group.id, new_owner_id)
         # Its subscriber emails the new owner.
         self._record_group_event(
@@ -281,7 +298,7 @@ class DeleteUserUseCase(TracedUseCase):
             event_data,
         )
 
-    def _record_group_event(self, event, actor_id: UUID, event_data: dict) -> None:
+    def _record_group_event(self, event: DomainEvent, actor_id: UUID, event_data: dict) -> None:
         self.event_publisher.publish(event)
         self._group_event_repository.append_event(
             event_id=event.event_id,
