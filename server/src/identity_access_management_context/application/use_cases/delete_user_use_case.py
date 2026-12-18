@@ -34,6 +34,7 @@ from identity_access_management_context.domain.exceptions import (
     CannotHandOverToDeletedUserError,
     CannotHandOverToSelfError,
     GroupDecisionNotApplicableError,
+    GroupHandOverFailedError,
     HandOverRecipientNotFoundError,
     UserNotFoundError,
 )
@@ -157,6 +158,13 @@ class DeleteUserUseCase(TracedUseCase):
         personal_group = self.group_repository.get_by_principal_id(user_id)
         personal_group_id = personal_group.id if personal_group else None
 
+        # Again just before anything is destroyed: someone made an owner of one of these groups
+        # since the check above shares its passwords now, so the group stays.
+        still_orphaned = [group for group in orphaned_groups if self._is_sole_owner(group, user_id)]
+        surviving_groups += [group for group in orphaned_groups if group not in still_orphaned]
+        orphaned_groups = still_orphaned
+        deleted_by_decision = [group for group in deleted_by_decision if group in still_orphaned]
+
         # Revoke the service accounts of every group about to go
         doomed_groups: list[Group | PersonalGroup] = list(orphaned_groups)
         if personal_group is not None:
@@ -186,6 +194,11 @@ class DeleteUserUseCase(TracedUseCase):
                 command.requesting_user.user_id,
                 {"group_id": str(group.id)},
             )
+            # Again, now that nothing can add to it, as for the personal space below.
+            try:
+                self._group_passwords_purge_gateway.purge_group_passwords(group.id, command.requesting_user.user_id)
+            except Exception:
+                logger.exception("Could not purge a deleted group again", extra={"group_id": str(group.id)})
 
         # Remove user from all remaining groups (including as owner/member) in one operation
         self.group_member_repository.remove_principal_from_all_groups(user_id)
@@ -242,6 +255,12 @@ class DeleteUserUseCase(TracedUseCase):
         if self.user_repository.get_by_id(decision.new_owner_id) is None:
             raise HandOverRecipientNotFoundError(decision.new_owner_id)
 
+    def _is_sole_owner(self, group: Group, user_id: UUID) -> bool:
+        return (
+            self.group_member_repository.is_owner(group.id, user_id)
+            and self.group_member_repository.count_owners_for_update(group.id) == 1
+        )
+
     def _hand_over(self, group: Group, new_owner_id: UUID, admin_id: UUID) -> None:
         event_data = {"group_id": str(group.id), "user_id": str(new_owner_id)}
         if not self.group_member_repository.is_member(group.id, new_owner_id):
@@ -251,7 +270,10 @@ class DeleteUserUseCase(TracedUseCase):
                 admin_id,
                 event_data,
             )
-        self.group_member_repository.promote_to_owner(group.id, new_owner_id)
+        promoted = self.group_member_repository.promote_to_owner(group.id, new_owner_id)
+        # They left meanwhile: going on would remove the last owner of a group holding passwords.
+        if not promoted and not self.group_member_repository.is_owner(group.id, new_owner_id):
+            raise GroupHandOverFailedError(group.id, new_owner_id)
         # Its subscriber emails the new owner.
         self._record_group_event(
             OwnerAddedToGroupEvent(group_id=group.id, user_id=new_owner_id, added_by_user_id=admin_id),
