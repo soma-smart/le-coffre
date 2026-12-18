@@ -1,4 +1,10 @@
-import type { SearchUser, User, UserPasswordEvent } from '@/domain/user/User'
+import type {
+  OrphanedGroupDecision,
+  SearchUser,
+  User,
+  UserDeletionPreview,
+  UserPasswordEvent,
+} from '@/domain/user/User'
 
 export interface CreateUserInput {
   username: string
@@ -40,7 +46,9 @@ export interface UserRepository {
   create(input: CreateUserInput): Promise<string>
   update(input: UpdateUserInput): Promise<void>
   updatePassword(input: UpdateUserPasswordInput): Promise<void>
-  delete(userId: string): Promise<void>
+  getDeletionPreview(userId: string): Promise<UserDeletionPreview>
+  /** One decision per group of the preview, or UserDeletionNeedsDecisionsError. */
+  delete(userId: string, decisions?: OrphanedGroupDecision[]): Promise<void>
   promoteToAdmin(userId: string): Promise<void>
   listPasswordEvents(
     userId: string,
