@@ -713,8 +713,10 @@ export const searchUsersUsersSearchGet = <ThrowOnError extends boolean = false>(
  * The groups the user is the only owner of and that still hold passwords each need a
  * decision in the body, as listed by the deletion preview: `hand_over` makes `new_owner_id`
  * their owner (neither the requesting admin nor the deleted user), `delete` deletes the group
- * with the passwords it owns, their shares and one-time links. Without a decision for each,
- * the answer is 409. Groups that are not in use are deleted along with their last owner.
+ * with the passwords it owns, their shares and one-time links. The answer is 409 when the
+ * decisions do not match these groups, one missing or one too many, as on a retry once some
+ * were applied: read the preview again. Groups that are not in use are deleted along with
+ * their last owner.
  *
  * The passwords of the user's personal space are deleted, with their shares and
  * one-time links. Returns status code 204 (No Content) on success.
