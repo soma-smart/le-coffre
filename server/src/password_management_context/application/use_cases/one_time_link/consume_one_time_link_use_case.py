@@ -71,8 +71,12 @@ class ConsumeOneTimeLinkUseCase(TracedUseCase):
         # The link reads on its issuer's behalf: once they can no longer read the
         # password themselves, it must not either. Same answer as a deleted password.
         if not self.password_read_access_service.can_read(link.created_by_principal_id, link.password_id, now):
-            # Revoked too, so it stays dead if that access comes back.
-            self.one_time_link_sweeper.revoke_unreadable(link.created_by_principal_id, [link.password_id], [], now)
+            # Revoked too, so it stays dead if that access comes back. Best-effort:
+            # the caller gets the same 404 whether or not that write succeeds.
+            try:
+                self.one_time_link_sweeper.revoke_unreadable(link.created_by_principal_id, [link.password_id], [], now)
+            except Exception:
+                logger.exception("Failed to revoke a one-time link whose creator lost access")
             raise OneTimeLinkNotFoundError()
 
         # Checked before consuming, not after: a locked vault is an operational

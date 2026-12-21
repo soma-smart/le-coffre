@@ -331,6 +331,9 @@ class _FailingSweeper:
     def sweep_password(self, password_id, now):
         raise RuntimeError("database unavailable")
 
+    def revoke_unreadable(self, creator_id, password_ids, readable, now):
+        raise RuntimeError("database unavailable")
+
 
 def test_given_the_link_sweep_fails_when_a_share_is_removed_then_the_removal_still_succeeds_and_is_recorded(
     password_repository,
@@ -356,6 +359,34 @@ def test_given_the_link_sweep_fails_when_a_share_is_removed_then_the_removal_sti
 
     assert TEAM_GROUP_ID not in password_permissions_repository.list_all_permissions_for(password.id)
     assert [e["event_type"] for e in password_event_repository.events].count("PasswordUnsharedEvent") == 1
+
+
+def test_given_the_revocation_fails_when_a_link_of_a_lapsed_share_is_opened_then_it_is_still_refused_as_unknown(
+    one_time_link_repository,
+    password_repository,
+    password_encryption_gateway,
+    password_vault_access_gateway,
+    password_event_repository,
+    time_gateway,
+    password_read_access_service,
+    alices_link,
+):
+    use_case = ConsumeOneTimeLinkUseCase(
+        one_time_link_repository,
+        password_repository,
+        password_encryption_gateway,
+        password_vault_access_gateway,
+        password_event_repository,
+        time_gateway,
+        password_read_access_service,
+        _FailingSweeper(),
+    )
+    time_gateway.set_current_time(AFTER_SHARE_ENDS)
+
+    with pytest.raises(OneTimeLinkNotFoundError):
+        use_case.execute(ConsumeOneTimeLinkCommand(token=alices_link.token))
+
+    assert one_time_link_repository.storage[alices_link.id].read_at is None
 
 
 class _CountingPermissions:
