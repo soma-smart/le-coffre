@@ -34,7 +34,7 @@ const deleting = ref(false)
 const choices = reactive<Record<string, GroupChoice>>({})
 
 // Same pause as the other irreversible confirmations.
-const COUNTDOWN_SECONDS = 3
+const COUNTDOWN_SECONDS = 6
 const countdown = ref(0)
 let countdownTimer: number | null = null
 
@@ -318,6 +318,13 @@ async function handleDelete() {
                     }}
                   </label>
                 </div>
+                <p
+                  v-if="choices[group.id]!.action === 'delete'"
+                  class="ml-7 text-sm text-red-600 dark:text-red-400"
+                  :data-testid="`delete-service-accounts-${group.id}`"
+                >
+                  {{ t('components.admin.users.deleteGroupServiceAccounts') }}
+                </p>
               </fieldset>
             </div>
           </template>

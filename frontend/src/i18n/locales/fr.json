@@ -506,6 +506,7 @@
         "handOverHint": "Le nouveau propriétaire en est prévenu par email.",
         "deleteGroupLabel": "Supprimer le groupe | Supprimer le groupe et son mot de passe | Supprimer le groupe et ses {count} mots de passe",
         "deleteGroupConfirm": "Je comprends que ce groupe sera définitivement supprimé, avec tout mot de passe ajouté entre-temps | Je comprends que ce mot de passe sera définitivement supprimé, avec tout autre ajouté entre-temps | Je comprends que ces {count} mots de passe seront définitivement supprimés, avec tout autre ajouté entre-temps",
+        "deleteGroupServiceAccounts": "Ses comptes de service seront révoqués : leurs jetons cesseront immédiatement de fonctionner.",
         "deleteOutdated": "Les groupes ont changé depuis l'ouverture de cette fenêtre : la liste a été actualisée.",
         "promoteToAdminLabel": "Promouvoir admin",
         "fetchFailed": "Impossible de récupérer les utilisateurs",

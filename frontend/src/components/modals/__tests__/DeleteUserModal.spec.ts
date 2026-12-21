@@ -6,8 +6,11 @@ import { CONTAINER_KEY } from '@/plugins/container'
 import { createTestContext } from '@/test/componentTestHelpers'
 import { InMemoryUserRepository } from '@/infrastructure/in_memory/InMemoryUserRepository'
 import type { User, UserDeletionPreview } from '@/domain/user/User'
+import i18n from '@/i18n'
 
 const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
+const t = i18n.global.t.bind(i18n.global)
+
 vi.mock('primevue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('primevue')>()
   return { ...actual, useToast: () => ({ add: toastAdd }) }
@@ -107,6 +110,7 @@ class DeferredPreviewRepository extends InMemoryUserRepository {
 async function mountModal(
   preview: UserDeletionPreview,
   userRepository: InMemoryUserRepository = new InMemoryUserRepository(),
+  elapsedMs = 6000,
 ) {
   userRepository.seed(leaver).seed(carol).seedDeletionPreview(leaver.id, preview)
   const { pinia, container } = createTestContext({ userRepository })
@@ -124,7 +128,7 @@ async function mountModal(
     },
   })
   await flushPromises()
-  vi.advanceTimersByTime(3000)
+  vi.advanceTimersByTime(elapsedMs)
   await flushPromises()
   return { wrapper, userRepository }
 }
@@ -152,6 +156,26 @@ describe('DeleteUserModal', () => {
 
     expect(userRepository.deletionDecisions.get(leaver.id)).toEqual([])
     expect(wrapper.emitted('deleted')![0]![0]).toMatchObject({ id: leaver.id })
+  })
+
+  it('keeps the button disabled for six seconds', async () => {
+    const { wrapper } = await mountModal({ personalPasswordCount: 0, groups: [] }, undefined, 5000)
+    const button = () => deleteButton(wrapper).element as HTMLButtonElement
+
+    expect(button().disabled).toBe(true)
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(button().disabled).toBe(false)
+  })
+
+  it('warns that deleting a group revokes its service accounts', async () => {
+    const { wrapper } = await mountModal({ personalPasswordCount: 0, groups: [finance] })
+    const warning = () => wrapper.find('[data-testid="delete-service-accounts-finance"]')
+
+    expect(warning().exists()).toBe(false)
+    await wrapper.find('#delete-group-finance').trigger('change')
+
+    expect(warning().text()).toBe(t('components.admin.users.deleteGroupServiceAccounts'))
   })
 
   it('keeps the button disabled until every orphaned group has a complete choice', async () => {

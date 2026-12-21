@@ -506,6 +506,7 @@
         "handOverHint": "They become its owner and are told by email.",
         "deleteGroupLabel": "Delete the group | Delete the group and its password | Delete the group and its {count} passwords",
         "deleteGroupConfirm": "I understand that this group will be permanently deleted, with any password added to it meanwhile | I understand that this password will be permanently deleted, with any other added meanwhile | I understand that these {count} passwords will be permanently deleted, with any other added meanwhile",
+        "deleteGroupServiceAccounts": "Its service accounts will be revoked: their tokens stop working immediately.",
         "deleteOutdated": "The groups changed since this dialog opened: the list has been refreshed.",
         "promoteToAdminLabel": "Promote to Admin",
         "fetchFailed": "Failed to fetch users",
