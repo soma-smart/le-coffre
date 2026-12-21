@@ -53,7 +53,7 @@ def _state_rejection_reason(request: Request, state: str | None) -> str | None:
         if not request.cookies.get(key):
             return f"{key} cookie missing: the client must reuse one cookie jar across /auth/sso/url and this callback"
     state_cookie, _, _ = sso_login_cookie_names()
-    if not secrets.compare_digest(state, request.cookies[state_cookie]):
+    if not secrets.compare_digest(state.encode(), request.cookies[state_cookie].encode()):
         return "state mismatch"
     return None
 

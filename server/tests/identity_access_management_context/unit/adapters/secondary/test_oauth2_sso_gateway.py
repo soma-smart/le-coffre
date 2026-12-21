@@ -74,6 +74,7 @@ def test_a_response_without_id_token_is_refused():
         {"exp": _ABSENT},
         {"nbf": _In(600)},
         {"sub": _ABSENT},
+        {"sub": ""},
     ],
     ids=[
         "no nonce",
@@ -86,6 +87,7 @@ def test_a_response_without_id_token_is_refused():
         "no expiry",
         "not valid yet",
         "no subject",
+        "empty subject",
     ],
 )
 def test_an_id_token_for_another_client_or_login_is_refused(overrides):

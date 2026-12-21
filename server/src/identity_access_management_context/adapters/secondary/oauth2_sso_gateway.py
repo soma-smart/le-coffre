@@ -213,6 +213,8 @@ class OAuth2SsoGateway(SsoGateway):
             )
         except jwt.PyJWTError as e:
             raise InvalidSsoCodeException(f"The ID token is not usable: {e}") from e
+        if not claims["sub"]:
+            raise InvalidSsoCodeException("The ID token names no subject")
         audience = claims.get("aud")
         audiences = audience if isinstance(audience, list) else [audience]
         if client_id not in audiences:

@@ -40,6 +40,15 @@ def test_sso_callback_with_mismatched_state_is_rejected(e2e_client, configured_s
     assert response.json()["detail"] == "Invalid SSO state"
 
 
+def test_sso_callback_with_a_non_ascii_state_is_rejected(e2e_client, configured_sso):
+    e2e_client.get("/api/auth/sso/url")  # sets the sso_state cookie
+
+    response = e2e_client.get("/api/auth/sso/callback?code=anything&state=%C3%A9")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid SSO state"
+
+
 _CONFIGURE_BODY = {
     "client_id": "x",
     "client_secret": "x",
