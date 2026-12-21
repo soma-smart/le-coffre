@@ -219,14 +219,14 @@ async function handleDelete() {
 
             <div v-if="preview.groups.length > 0" class="flex flex-col gap-3">
               <p class="text-sm">{{ t('components.admin.users.orphanedGroupsIntro') }}</p>
-              <div
+              <fieldset
                 v-for="group in preview.groups"
                 :key="group.id"
-                class="border border-surface rounded p-3 flex flex-col gap-2"
+                class="border border-surface rounded p-3 flex flex-col gap-2 m-0"
                 :data-testid="`orphaned-group-${group.id}`"
               >
+                <legend class="font-semibold p-0">{{ group.name }}</legend>
                 <div>
-                  <p class="font-semibold">{{ group.name }}</p>
                   <p class="text-xs text-muted-color">
                     {{
                       t(
@@ -318,7 +318,7 @@ async function handleDelete() {
                     }}
                   </label>
                 </div>
-              </div>
+              </fieldset>
             </div>
           </template>
         </div>

@@ -243,5 +243,9 @@ describe('DeleteUserModal', () => {
     expect(wrapper.find('[data-testid="new-owner-payroll"]').attributes('aria-label')).toContain(
       'Payroll',
     )
+    const card = wrapper.find('[data-testid="orphaned-group-payroll"]')
+    expect(card.element.tagName).toBe('FIELDSET')
+    expect(card.element.firstElementChild?.tagName).toBe('LEGEND')
+    expect(card.find('legend').text()).toBe('Payroll')
   })
 })
