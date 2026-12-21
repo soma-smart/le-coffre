@@ -849,6 +849,26 @@ def test_given_a_hand_over_to_a_non_member_when_deleting_the_user_then_the_group
     ]
 
 
+def test_given_the_history_fails_when_handing_over_to_a_non_member_then_the_new_owner_is_still_notified(
+    use_case, leaver_with_used_team, user_repository, domain_event_publisher, group_event_repository, monkeypatch
+):
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+
+    def history_unavailable(**_):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(group_event_repository, "append_event", history_unavailable)
+
+    with pytest.raises(RuntimeError):
+        use_case.execute(
+            DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+        )
+
+    [promoted] = domain_event_publisher.get_published_events_of_type(OwnerAddedToGroupEvent)
+    assert promoted.user_id == carol
+
+
 def test_given_a_hand_over_to_a_member_when_deleting_the_user_then_they_are_promoted(
     use_case, leaver_with_used_team, user_repository, group_member_repository, group_event_repository
 ):

@@ -293,15 +293,12 @@ class DeleteUserUseCase(TracedUseCase):
 
     def _hand_over(self, group: Group, new_owner_id: UUID, admin_id: UUID) -> None:
         event_data = {"group_id": str(group.id), "user_id": str(new_owner_id)}
+        events: list[DomainEvent] = []
         if not self.group_member_repository.is_member(group.id, new_owner_id):
             # Straight in as owner: add_member overwrites the role of a membership created meanwhile,
             # and must never lower it.
             self.group_member_repository.add_member(group.id, new_owner_id, is_owner=True)
-            self._record_group_event(
-                UserAddedToGroupEvent(group_id=group.id, user_id=new_owner_id, added_by_user_id=admin_id),
-                admin_id,
-                event_data,
-            )
+            events.append(UserAddedToGroupEvent(group_id=group.id, user_id=new_owner_id, added_by_user_id=admin_id))
         elif not self.group_member_repository.promote_to_owner(group.id, new_owner_id):
             # Already promoted meanwhile, and recorded by whoever did it.
             if self.group_member_repository.is_owner(group.id, new_owner_id):
@@ -309,18 +306,22 @@ class DeleteUserUseCase(TracedUseCase):
             # They left meanwhile: going on would remove the last owner of a group holding passwords.
             raise GroupHandOverFailedError(group.id, new_owner_id)
         # Its subscriber emails the new owner.
-        self._record_group_event(
-            OwnerAddedToGroupEvent(group_id=group.id, user_id=new_owner_id, added_by_user_id=admin_id),
-            admin_id,
-            event_data,
-        )
+        events.append(OwnerAddedToGroupEvent(group_id=group.id, user_id=new_owner_id, added_by_user_id=admin_id))
+        self._record_group_events(events, admin_id, event_data)
 
     def _record_group_event(self, event: DomainEvent, actor_id: UUID, event_data: dict) -> None:
-        self.event_publisher.publish(event)
-        self._group_event_repository.append_event(
-            event_id=event.event_id,
-            event_type=type(event).__name__,
-            occurred_on=event.occurred_on,
-            actor_principal_id=actor_id,
-            event_data=event_data,
-        )
+        self._record_group_events([event], actor_id, event_data)
+
+    def _record_group_events(self, events: list[DomainEvent], actor_id: UUID, event_data: dict) -> None:
+        # Every event is published before any is stored: publishing never raises, so a history
+        # failure cannot hold back a notification.
+        for event in events:
+            self.event_publisher.publish(event)
+        for event in events:
+            self._group_event_repository.append_event(
+                event_id=event.event_id,
+                event_type=type(event).__name__,
+                occurred_on=event.occurred_on,
+                actor_principal_id=actor_id,
+                event_data=event_data,
+            )
