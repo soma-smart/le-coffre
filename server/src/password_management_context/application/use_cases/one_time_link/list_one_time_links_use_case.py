@@ -4,7 +4,7 @@ from password_management_context.application.responses import (
     ListOneTimeLinksResponse,
     OneTimeLinkSummaryResponse,
 )
-from password_management_context.application.services import PasswordOwnershipService
+from password_management_context.application.services import PasswordOwnershipService, UnreadableOneTimeLinkSweeper
 from password_management_context.domain.entities.one_time_link import (
     MAX_ACTIVE_LINKS_PER_PASSWORD,
 )
@@ -31,15 +31,19 @@ class ListOneTimeLinksUseCase(TracedUseCase):
         one_time_link_repository: OneTimeLinkRepository,
         ownership_service: PasswordOwnershipService,
         time_gateway: TimeGateway,
+        one_time_link_sweeper: UnreadableOneTimeLinkSweeper,
     ):
         self.one_time_link_repository = one_time_link_repository
         self.ownership_service = ownership_service
         self.time_gateway = time_gateway
+        self.one_time_link_sweeper = one_time_link_sweeper
 
     def execute(self, command: ListOneTimeLinksCommand) -> ListOneTimeLinksResponse:
         self.ownership_service.ensure_principal_owns_password(command.requesting_principal_id, command.password_id)
 
         now = self.time_gateway.get_current_time()
+        # A lapsed share fires nothing: this is where its links are found dead.
+        self.one_time_link_sweeper.sweep_password(command.password_id, now)
 
         if command.include_inactive:
             links = self.one_time_link_repository.list_for_password(command.password_id, limit=MAX_LISTED_LINKS)

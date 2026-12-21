@@ -9,6 +9,7 @@ from password_management_context.application.gateways import (
 )
 from password_management_context.application.services import (
     PasswordEventStorageService,
+    UnreadableOneTimeLinkSweeper,
 )
 from password_management_context.domain.events import (
     PasswordUnsharedEvent,
@@ -20,7 +21,7 @@ from password_management_context.domain.exceptions import (
     PasswordNotFoundError,
     UserNotOwnerOfGroupError,
 )
-from shared_kernel.application.gateways import DomainEventPublisher
+from shared_kernel.application.gateways import DomainEventPublisher, TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 
 logger = logging.getLogger(__name__)
@@ -34,12 +35,16 @@ class UnshareAccessUseCase(TracedUseCase):
         group_access_gateway: GroupAccessGateway,
         event_publisher: DomainEventPublisher,
         password_event_repository: PasswordEventRepository,
+        time_gateway: TimeGateway,
+        one_time_link_sweeper: UnreadableOneTimeLinkSweeper,
     ):
         self.password_repository = password_repository
         self.password_permissions_repository = password_permissions_repository
         self.group_access_gateway = group_access_gateway
         self.event_publisher = event_publisher
         self.password_event_repository = password_event_repository
+        self.time_gateway = time_gateway
+        self.one_time_link_sweeper = one_time_link_sweeper
 
     def execute(self, command: UnshareResourceCommand):
         # Verify the password exists
@@ -73,6 +78,7 @@ class UnshareAccessUseCase(TracedUseCase):
 
         # Revoke all access from the target group
         self.password_permissions_repository.revoke_access(command.group_id, command.password_id)
+        self.one_time_link_sweeper.sweep_password(command.password_id, self.time_gateway.get_current_time())
 
         logger.info(
             "Password share revoked",

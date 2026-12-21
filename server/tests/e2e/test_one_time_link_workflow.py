@@ -505,3 +505,43 @@ def test_a_leaver_no_longer_sees_the_names_behind_their_links(
     assert link["password_name"] is None
     assert link["group_name"] is None
     print("✓ A leaver's own links no longer name what they pointed to")
+
+
+def test_removing_a_share_revokes_the_links_of_a_creator_who_only_read_through_it(
+    authenticated_admin_client,
+    client_factory,
+    unauthenticated_client,
+    setup,
+):
+    admin_client = authenticated_admin_client
+    teammate_id = _create_user(admin_client, "reader")
+    teammate_client = client_factory()
+    login = teammate_client.post("/api/auth/login", json={"email": "reader@example.com", "password": LEAVER_PASSWORD})
+    assert login.status_code == 200, login.text
+    if hasattr(teammate_client, "refresh_csrf_token"):
+        teammate_client.refresh_csrf_token()
+
+    team_id = admin_client.post("/api/groups/", json={"name": "Team"}).json()["id"]
+    readers_id = admin_client.post("/api/groups/", json={"name": "Readers"}).json()["id"]
+    for group_id in (team_id, readers_id):
+        assert admin_client.post(f"/api/groups/{group_id}/members", json={"user_id": teammate_id}).status_code == 201
+    assert admin_client.post(f"/api/groups/{team_id}/owners", json={"user_id": teammate_id}).status_code == 201
+    password_id = _create_password(teammate_client, team_id)
+    shared = admin_client.post(f"/api/passwords/{password_id}/share", json={"group_id": readers_id})
+    assert shared.status_code == 201, shared.text
+    created = teammate_client.post(f"/api/passwords/{password_id}/one-time-links", json={}).json()
+
+    # Out of the owning team, the creator still reads the password through the share.
+    assert admin_client.delete(f"/api/groups/{team_id}/owners/{teammate_id}").status_code == 200
+    assert admin_client.delete(f"/api/groups/{team_id}/members/{teammate_id}").status_code == 200
+    assert teammate_client.get("/api/one-time-links/mine").json()["links"][0]["revoked_at"] is None
+
+    assert admin_client.delete(f"/api/passwords/{password_id}/share/{readers_id}").status_code == 204
+
+    (link,) = teammate_client.get("/api/one-time-links/mine", params={"include_inactive": True}).json()["links"]
+    assert link["id"] == created["id"]
+    assert link["revoked_at"] is not None
+    assert link["revocation_reason"] == "creator_lost_access"
+    consumed = unauthenticated_client.post("/api/one-time-links/consume", json={"token": created["token"]})
+    assert consumed.status_code == 404
+    assert STRONG_PASSWORD not in consumed.text

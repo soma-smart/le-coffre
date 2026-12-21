@@ -124,7 +124,7 @@ from password_management_context.adapters.secondary import (
     SqlOneTimeLinkRepository,
     SqlPasswordPermissionsRepository,
 )
-from password_management_context.application.services import PasswordReadAccessService
+from password_management_context.application.services import PasswordReadAccessService, UnreadableOneTimeLinkSweeper
 from password_management_context.application.use_cases import (
     IsGroupUsedUseCase,
     RevokeUnreadableOneTimeLinksForCreatorUseCase,
@@ -232,7 +232,9 @@ def get_one_time_link_revocation_gateway(
         ),
     )
     revoke_unreadable_use_case = RevokeUnreadableOneTimeLinksForCreatorUseCase(
-        one_time_link_repository, read_access_service, time_gateway
+        one_time_link_repository,
+        UnreadableOneTimeLinkSweeper(one_time_link_repository, read_access_service),
+        time_gateway,
     )
     revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, time_gateway, revoke_unreadable_use_case)
     return PrivateApiOneTimeLinkRevocationGateway(revocation_api)

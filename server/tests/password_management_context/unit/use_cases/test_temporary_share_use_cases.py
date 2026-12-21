@@ -92,6 +92,7 @@ def share_use_case(
     domain_event_publisher: FakeDomainEventPublisher,
     password_event_repository: FakePasswordEventRepository,
     time_gateway: FakeTimeGateway,
+    one_time_link_sweeper,
 ) -> ShareAccessUseCase:
     return ShareAccessUseCase(
         password_repository,
@@ -100,6 +101,7 @@ def share_use_case(
         domain_event_publisher,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -111,6 +113,7 @@ def update_use_case(
     domain_event_publisher: FakeDomainEventPublisher,
     password_event_repository: FakePasswordEventRepository,
     time_gateway: FakeTimeGateway,
+    one_time_link_sweeper,
 ) -> UpdateShareExpirationUseCase:
     return UpdateShareExpirationUseCase(
         password_repository,
@@ -119,6 +122,7 @@ def update_use_case(
         domain_event_publisher,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 

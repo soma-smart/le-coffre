@@ -31,6 +31,7 @@ def use_case(
     domain_event_publisher: FakeDomainEventPublisher,
     password_event_repository: FakePasswordEventRepository,
     time_gateway: FakeTimeGateway,
+    one_time_link_sweeper,
 ):
     return ShareAccessUseCase(
         password_repository,
@@ -39,6 +40,7 @@ def use_case(
         domain_event_publisher,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 

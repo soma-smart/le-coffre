@@ -72,7 +72,7 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
         )
         return [_to_entity(row) for row in self._session.exec(query).all()]
 
-    def list_active_for_password(self, password_id: UUID, now: datetime, limit: int) -> list[OneTimeLink]:
+    def list_active_for_password(self, password_id: UUID, now: datetime, limit: int | None) -> list[OneTimeLink]:
         query = (
             select(OneTimeLinkTable)
             .where(
@@ -82,8 +82,9 @@ class SqlOneTimeLinkRepository(SQLBaseRepository, OneTimeLinkRepository):
                 OneTimeLinkTable.expires_at > to_naive_utc(now),
             )
             .order_by(OneTimeLinkTable.created_at.desc())  # type: ignore[attr-defined]
-            .limit(limit)
         )
+        if limit is not None:
+            query = query.limit(limit)
         return [_to_entity(row) for row in self._session.exec(query).all()]
 
     def count_for_password(self, password_id: UUID) -> int:

@@ -17,6 +17,7 @@ from password_management_context.application.services import (
     OneTimeLinkAuditAssembler,
     PasswordOwnershipService,
     PasswordReadAccessService,
+    UnreadableOneTimeLinkSweeper,
 )
 from password_management_context.application.use_cases import (
     ConsumeOneTimeLinkUseCase,
@@ -103,6 +104,7 @@ def consume_use_case(
     password_event_repository,
     time_gateway,
     password_read_access_service,
+    one_time_link_sweeper,
 ):
     return ConsumeOneTimeLinkUseCase(
         one_time_link_repository,
@@ -112,18 +114,23 @@ def consume_use_case(
         password_event_repository,
         time_gateway,
         password_read_access_service,
+        one_time_link_sweeper,
     )
 
 
 @pytest.fixture
-def admin_list_use_case(one_time_link_repository, audit_assembler, time_gateway):
-    return ListOneTimeLinksForAdminUseCase(one_time_link_repository, audit_assembler, time_gateway)
+def admin_list_use_case(one_time_link_repository, audit_assembler, time_gateway, one_time_link_sweeper):
+    return ListOneTimeLinksForAdminUseCase(
+        one_time_link_repository, audit_assembler, time_gateway, one_time_link_sweeper
+    )
 
 
 @pytest.fixture
-def my_list_use_case(one_time_link_repository, audit_assembler, time_gateway, password_read_access_service):
+def my_list_use_case(
+    one_time_link_repository, audit_assembler, time_gateway, password_read_access_service, one_time_link_sweeper
+):
     return ListMyOneTimeLinksUseCase(
-        one_time_link_repository, audit_assembler, time_gateway, password_read_access_service
+        one_time_link_repository, audit_assembler, time_gateway, password_read_access_service, one_time_link_sweeper
     )
 
 
@@ -138,10 +145,8 @@ def admin_revoke_all_use_case(one_time_link_repository, time_gateway):
 
 
 @pytest.fixture
-def revoke_unreadable_use_case(one_time_link_repository, password_read_access_service, time_gateway):
-    return RevokeUnreadableOneTimeLinksForCreatorUseCase(
-        one_time_link_repository, password_read_access_service, time_gateway
-    )
+def revoke_unreadable_use_case(one_time_link_repository, one_time_link_sweeper, time_gateway):
+    return RevokeUnreadableOneTimeLinksForCreatorUseCase(one_time_link_repository, one_time_link_sweeper, time_gateway)
 
 
 @pytest.fixture
@@ -241,8 +246,12 @@ def test_my_listing_hides_the_names_of_a_password_i_can_no_longer_read(
     _issue(create_use_case, user_id=ALICE)
     group_access_gateway._group_owners[GROUP_ID].discard(ALICE)
 
-    (mine,) = my_list_use_case.execute(ListMyOneTimeLinksCommand(requesting_principal_id=ALICE)).links
-    (seen_by_admin,) = admin_list_use_case.execute(ListOneTimeLinksForAdminCommand(requesting_user=ADMIN)).links
+    (mine,) = my_list_use_case.execute(
+        ListMyOneTimeLinksCommand(requesting_principal_id=ALICE, include_inactive=True)
+    ).links
+    (seen_by_admin,) = admin_list_use_case.execute(
+        ListOneTimeLinksForAdminCommand(requesting_user=ADMIN, include_inactive=True)
+    ).links
 
     assert mine.password_name is None
     assert mine.group_name is None
@@ -268,8 +277,13 @@ def test_my_listing_resolves_access_in_bulk_and_once_per_group(
         _issue(create_use_case, user_id=ALICE, password_id=password_id)
     permissions = CountingPermissionsRepository(password_permissions_repository)
     groups = CountingGroupAccessGateway(group_access_gateway)
+    read_access = PasswordReadAccessService(permissions, groups)
     use_case = ListMyOneTimeLinksUseCase(
-        one_time_link_repository, audit_assembler, time_gateway, PasswordReadAccessService(permissions, groups)
+        one_time_link_repository,
+        audit_assembler,
+        time_gateway,
+        read_access,
+        UnreadableOneTimeLinkSweeper(one_time_link_repository, read_access),
     )
 
     use_case.execute(ListMyOneTimeLinksCommand(requesting_principal_id=ALICE))
