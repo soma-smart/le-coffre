@@ -1,8 +1,10 @@
 import logging
+import secrets
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+import jwt
 from authlib.integrations.httpx_client import AsyncOAuth2Client
 
 from identity_access_management_context.adapters.secondary.sso_url_validator import (
@@ -22,6 +24,7 @@ from identity_access_management_context.domain.exceptions import (
 logger = logging.getLogger(__name__)
 
 _HTTP_TIMEOUT_SECONDS = 10.0
+_ID_TOKEN_CLOCK_SKEW_SECONDS = 60
 
 
 class OAuth2SsoGateway(SsoGateway):
@@ -98,9 +101,10 @@ class OAuth2SsoGateway(SsoGateway):
             redirect_uri=self.redirect_uri,
             timeout=_HTTP_TIMEOUT_SECONDS,
             follow_redirects=False,
+            code_challenge_method="S256",
         )
 
-    async def get_authorize_url(self, config: SsoConfiguration, state: str | None = None) -> str:
+    async def get_authorize_url(self, config: SsoConfiguration, state: str, code_verifier: str, nonce: str) -> str:
         """Generate OAuth2 authorization URL."""
         # Defense in depth: never hand a non-https authorization endpoint to the
         # client. A `javascript:`/`data:` value (e.g. from a config persisted before
@@ -111,15 +115,19 @@ class OAuth2SsoGateway(SsoGateway):
 
         client = self._get_oauth_client(config)
 
-        # Generate authorization URL with a caller-provided state for CSRF protection
+        # The state, PKCE verifier and nonce come from the caller, which binds them to the browser.
         authorization_url, _ = client.create_authorization_url(
             config.authorization_endpoint,
             state=state,
+            code_verifier=code_verifier,
+            nonce=nonce,
         )
 
         return authorization_url
 
-    async def validate_callback(self, config: SsoConfiguration, code: str) -> SsoUserInfo:
+    async def validate_callback(
+        self, config: SsoConfiguration, code: str, code_verifier: str, nonce: str
+    ) -> SsoUserInfo:
         """
         Validate OAuth2 authorization code and return user information.
 
@@ -131,6 +139,8 @@ class OAuth2SsoGateway(SsoGateway):
         Args:
             config: SSO configuration with client credentials and endpoints
             code: The authorization code from the SSO provider
+            code_verifier: The PKCE verifier of the browser that started the login
+            nonce: The nonce of that browser, which the ID token must carry
 
         The redirect URI is always the server's own: SSO only ever signs in a
         browser. Non-browser clients pair through the device flow instead.
@@ -150,7 +160,9 @@ class OAuth2SsoGateway(SsoGateway):
             token = await client.fetch_token(
                 config.token_endpoint,
                 authorization_response=auth_response,
+                code_verifier=code_verifier,
             )
+            subject = self._check_id_token(token, config.client_id, nonce)
 
             # Fetch user information
             async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS, follow_redirects=False) as http_client:
@@ -162,6 +174,9 @@ class OAuth2SsoGateway(SsoGateway):
                 resp = await http_client.get(config.userinfo_endpoint, headers=headers)
                 resp.raise_for_status()
                 user_info = resp.json()
+            # The nonce vouches for the ID token only: the user info must describe the same person.
+            if str(user_info.get("sub") or "") != subject:
+                raise InvalidSsoCodeException("The user info does not describe the subject of the ID token")
 
             # Extract user information based on provider
             email = self._extract_email(user_info)
@@ -176,11 +191,39 @@ class OAuth2SsoGateway(SsoGateway):
                 email_verified=self._extract_email_verified(user_info),
             )
 
-        except InvalidSsoCodeException:
+        except InvalidSsoCodeException as e:
+            logger.warning("SSO callback refused: %s", e)
             raise
         except Exception as e:
             logger.warning("SSO callback validation failed: %s", e)
             raise InvalidSsoCodeException("SSO authentication failed") from e
+
+    @staticmethod
+    def _check_id_token(token: dict[str, Any], client_id: str, nonce: str) -> str:
+        """The ID token's subject. Refuse a token issued to another client, not valid now, or for another login."""
+        id_token = token.get("id_token")
+        if not id_token:
+            raise InvalidSsoCodeException("The SSO provider returned no ID token")
+        # Received straight from the token endpoint over TLS: OIDC Core 3.1.3.7 lets TLS stand for the signature.
+        try:
+            claims = jwt.decode(
+                id_token,
+                options={"verify_signature": False, "verify_exp": True, "verify_nbf": True, "require": ["exp", "sub"]},
+                leeway=_ID_TOKEN_CLOCK_SKEW_SECONDS,
+            )
+        except jwt.PyJWTError as e:
+            raise InvalidSsoCodeException(f"The ID token is not usable: {e}") from e
+        if not claims["sub"]:
+            raise InvalidSsoCodeException("The ID token names no subject")
+        audience = claims.get("aud")
+        audiences = audience if isinstance(audience, list) else [audience]
+        if client_id not in audiences:
+            raise InvalidSsoCodeException("The ID token was issued to another client")
+        if claims.get("azp", client_id) != client_id:
+            raise InvalidSsoCodeException("The ID token was authorized for another client")
+        if not secrets.compare_digest(str(claims.get("nonce") or "").encode(), nonce.encode()):
+            raise InvalidSsoCodeException("The ID token does not carry the nonce of this login")
+        return str(claims["sub"])
 
     async def publishes_email_verified(self, config: SsoConfiguration) -> bool:
         """Whether the provider's discovery document lists `email_verified` among its claims."""

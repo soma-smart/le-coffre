@@ -89,7 +89,9 @@ class SsoLoginUseCase(TracedUseCase):
         ).decrypt()
 
         # Step 1: Validate SSO code with the provider — truly async network call.
-        sso_user_from_provider = await self._sso_gateway.validate_callback(sso_config, command.code)
+        sso_user_from_provider = await self._sso_gateway.validate_callback(
+            sso_config, command.code, command.code_verifier, command.nonce
+        )
 
         credential = SSOCredential(
             provider=sso_user_from_provider.sso_provider, subject=sso_user_from_provider.sso_user_id
