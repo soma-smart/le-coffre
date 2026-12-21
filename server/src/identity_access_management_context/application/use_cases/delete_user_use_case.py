@@ -165,6 +165,7 @@ class DeleteUserUseCase(TracedUseCase):
         surviving_groups += [group for group in orphaned_groups if group not in still_orphaned]
         orphaned_groups = still_orphaned
         deleted_by_decision = [group for group in deleted_by_decision if group in still_orphaned]
+        self._refuse_if_left_without_owner(surviving_groups, user_id)
 
         # Revoke the service accounts of every group about to go
         doomed_groups: list[Group | PersonalGroup] = list(orphaned_groups)
@@ -196,13 +197,15 @@ class DeleteUserUseCase(TracedUseCase):
         for group in orphaned_groups:
             self.group_member_repository.delete_by_group_id(group.id)
             self.group_repository.delete_group(group.id)
-        # Cleanup first, history after: a failed history write must not skip it.
-        for group in deleted_by_decision:
-            # Again, now that nothing can add to it, as for the personal space below.
+            if group not in deleted_by_decision:
+                continue
+            # Again, now that nothing can add to it, as for the personal space below. Right away:
+            # a retry no longer sees this group if removing the next one fails.
             try:
                 self._group_passwords_purge_gateway.purge_group_passwords(group.id, command.requesting_user.user_id)
             except Exception:
                 logger.exception("Could not purge a deleted group again", extra={"group_id": str(group.id)})
+        # Cleanup first, history after: a failed history write must not skip it.
         for member_id in left_behind:
             try:
                 self._one_time_link_revocation_gateway.revoke_unreadable_for_user(member_id)
@@ -217,11 +220,8 @@ class DeleteUserUseCase(TracedUseCase):
                 {"group_id": str(group.id)},
             )
 
-        # Last check before the user goes: a co-owner who left meanwhile, a new owner included, would
-        # leave the group without any owner. The account stays and the admin decides from a new preview.
-        now_sole = sorted(group.name for group in surviving_groups if self._is_sole_owner(group, user_id))
-        if now_sole:
-            raise CannotDeleteSoleOwnerOfUsedGroupsException(user_id, now_sole)
+        # Again right before the user goes, for a co-owner who left during the steps above.
+        self._refuse_if_left_without_owner(surviving_groups, user_id)
 
         # Remove user from all remaining groups (including as owner/member) in one operation
         self.group_member_repository.remove_principal_from_all_groups(user_id)
@@ -284,16 +284,25 @@ class DeleteUserUseCase(TracedUseCase):
             and self.group_member_repository.count_owners_for_update(group.id) == 1
         )
 
+    def _refuse_if_left_without_owner(self, surviving_groups: list[Group], user_id: UUID) -> None:
+        # A co-owner who left meanwhile, a new owner included, would leave the group without any
+        # owner. The account stays and the admin decides again from a new preview.
+        now_sole = sorted(group.name for group in surviving_groups if self._is_sole_owner(group, user_id))
+        if now_sole:
+            raise CannotDeleteSoleOwnerOfUsedGroupsException(user_id, now_sole)
+
     def _hand_over(self, group: Group, new_owner_id: UUID, admin_id: UUID) -> None:
         event_data = {"group_id": str(group.id), "user_id": str(new_owner_id)}
         if not self.group_member_repository.is_member(group.id, new_owner_id):
-            self.group_member_repository.add_member(group.id, new_owner_id, is_owner=False)
+            # Straight in as owner: add_member overwrites the role of a membership created meanwhile,
+            # and must never lower it.
+            self.group_member_repository.add_member(group.id, new_owner_id, is_owner=True)
             self._record_group_event(
                 UserAddedToGroupEvent(group_id=group.id, user_id=new_owner_id, added_by_user_id=admin_id),
                 admin_id,
                 event_data,
             )
-        if not self.group_member_repository.promote_to_owner(group.id, new_owner_id):
+        elif not self.group_member_repository.promote_to_owner(group.id, new_owner_id):
             # Already promoted meanwhile, and recorded by whoever did it.
             if self.group_member_repository.is_owner(group.id, new_owner_id):
                 return

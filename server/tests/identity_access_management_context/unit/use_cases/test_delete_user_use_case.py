@@ -1128,6 +1128,7 @@ def test_given_the_new_owner_leaves_during_the_hand_over_when_deleting_the_user_
     """Removing the last owner then would leave a group holding passwords without any owner."""
     user_id, team_id = leaver_with_used_team
     carol = _colleague(user_repository)
+    group_member_repository.add_member(team_id, carol, is_owner=False)
 
     def left_meanwhile(group_id, principal_id):
         group_member_repository.remove_member(group_id, principal_id)
@@ -1215,6 +1216,7 @@ def test_given_the_new_owner_leaves_after_the_hand_over_when_deleting_the_user_t
     user_repository,
     group_member_repository,
     one_time_link_revocation_gateway,
+    group_passwords_purge_gateway,
     monkeypatch,
 ):
     """Removing them then would leave a group holding passwords without any owner: the admin decides again."""
@@ -1236,3 +1238,75 @@ def test_given_the_new_owner_leaves_after_the_hand_over_when_deleting_the_user_t
     assert refused.value.group_names == ("Payroll",)
     assert user_repository.get_by_id(user_id) is not None
     assert group_member_repository.is_owner(team_id, user_id)
+    # Refused before anything is destroyed: their personal space is intact for the retry.
+    assert group_passwords_purge_gateway.purged == []
+
+
+def test_given_the_new_owner_is_added_meanwhile_when_handing_over_then_they_stay_owner_even_if_history_fails(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_member_repository,
+    group_event_repository,
+    monkeypatch,
+):
+    """Adding them never sets a lower role than owner, whatever happened since the membership check."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    is_member = group_member_repository.is_member
+
+    def promoted_right_after_the_check(group_id, principal_id):
+        member = is_member(group_id, principal_id)
+        if principal_id == carol:
+            group_member_repository.add_member(team_id, carol, is_owner=True)
+        return member
+
+    monkeypatch.setattr(group_member_repository, "is_member", promoted_right_after_the_check)
+
+    def failing_history(**kwargs):
+        raise RuntimeError("storage hiccup")
+
+    monkeypatch.setattr(group_event_repository, "append_event", failing_history)
+
+    with pytest.raises(RuntimeError):
+        use_case.execute(
+            DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+        )
+
+    assert group_member_repository.is_owner(team_id, carol)
+
+
+def test_given_two_groups_to_delete_when_removing_the_second_fails_then_the_first_was_purged_again(
+    use_case,
+    user_with_personal_space,
+    group_repository,
+    group_member_repository,
+    group_usage_gateway,
+    group_passwords_purge_gateway,
+    monkeypatch,
+):
+    """A retry no longer sees a removed group, so its last purge cannot wait for the others."""
+    user_id, _ = user_with_personal_space
+    finance = _team(group_repository, group_member_repository, user_id, "Finance")
+    payroll = _team(group_repository, group_member_repository, user_id, "Payroll")
+    for group_id in (finance, payroll):
+        group_usage_gateway._set_usage_to_group(group_id)
+    delete_group = group_repository.delete_group
+
+    def failing_on_payroll(group_id):
+        if group_id == payroll:
+            raise RuntimeError("storage hiccup")
+        return delete_group(group_id)
+
+    monkeypatch.setattr(group_repository, "delete_group", failing_on_payroll)
+
+    with pytest.raises(RuntimeError):
+        use_case.execute(
+            DeleteUserCommand(
+                user_id=user_id,
+                requesting_user=ADMIN,
+                group_decisions={finance: DeleteOrphanedGroup(), payroll: DeleteOrphanedGroup()},
+            )
+        )
+
+    assert [group_id for group_id, _ in group_passwords_purge_gateway.purged].count(finance) == 2
