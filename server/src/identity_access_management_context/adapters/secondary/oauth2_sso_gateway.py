@@ -173,6 +173,7 @@ class OAuth2SsoGateway(SsoGateway):
                 display_name=display_name,
                 sso_user_id=sso_user_id,
                 sso_provider=self.provider,
+                email_verified=self._extract_email_verified(user_info),
             )
 
         except InvalidSsoCodeException:
@@ -180,6 +181,30 @@ class OAuth2SsoGateway(SsoGateway):
         except Exception as e:
             logger.warning("SSO callback validation failed: %s", e)
             raise InvalidSsoCodeException("SSO authentication failed") from e
+
+    async def publishes_email_verified(self, config: SsoConfiguration) -> bool:
+        """Whether the provider's discovery document lists `email_verified` among its claims."""
+        self._url_validator.validate(config.discovery_url)
+        try:
+            async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS, follow_redirects=False) as client:
+                response = await client.get(config.discovery_url)
+                response.raise_for_status()
+                claims_supported = response.json().get("claims_supported") or []
+        except Exception as e:
+            logger.warning("SSO discovery request failed for %s: %s", config.discovery_url, e)
+            raise InvalidSsoCodeException("SSO authentication failed") from e
+        return "email_verified" in claims_supported
+
+    @staticmethod
+    def _extract_email_verified(user_info: dict[str, Any]) -> bool | None:
+        """None when the provider did not say. Some send the claim as text.
+
+        It vouches for the `email` claim only, not for the `mail` or `userPrincipalName` fallbacks.
+        """
+        if "email_verified" not in user_info or not user_info.get("email"):
+            return None
+        value = user_info["email_verified"]
+        return value is True or (isinstance(value, str) and value.lower() == "true")
 
     def _extract_email(self, user_info: dict[str, Any]) -> str:
         """Extract email from user info based on provider."""

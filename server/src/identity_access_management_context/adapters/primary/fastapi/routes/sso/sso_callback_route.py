@@ -24,6 +24,7 @@ from identity_access_management_context.domain.exceptions import (
     EmailAlreadyUsedException,
     IdentityAccessManagementDomainError,
     InvalidSsoCodeException,
+    SsoEmailNotVerifiedException,
     SsoEncryptionUnavailableError,
 )
 from shared_kernel.adapters.primary.cookie_revocation import revoke_cookie
@@ -90,6 +91,9 @@ async def sso_callback(
     - **state**: (Optional) State parameter for CSRF protection
 
     Returns user information and sets HTTP-only secure cookies with JWT tokens.
+
+    A first login creates the account, and answers 403 when the provider has not
+    verified the email: false, or absent at a provider that lists the claim.
 
     Browser only: the provider always redirects to the vault's own callback page.
     Non-browser clients (CLI, scripts) pair through `/extension/device/register`.
@@ -160,6 +164,10 @@ async def sso_callback(
         )
     except InvalidSsoCodeException as e:
         raise HTTPException(status_code=400, detail="SSO authentication failed") from e
+    except SsoEmailNotVerifiedException as e:
+        raise HTTPException(
+            status_code=403, detail=f"{e}. Verify it with the provider, or ask an administrator."
+        ) from e
     except EmailAlreadyUsedException as e:
         raise HTTPException(status_code=409, detail=f"{e}. Ask an administrator.") from e
     except SsoEncryptionUnavailableError as e:

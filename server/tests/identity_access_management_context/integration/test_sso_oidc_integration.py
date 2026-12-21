@@ -1,5 +1,7 @@
+from dataclasses import replace
 from datetime import datetime
 from urllib.parse import parse_qs, quote, urlparse
+from uuid import uuid4
 
 import httpx
 import oidc_provider_mock
@@ -8,7 +10,7 @@ import pytest
 from identity_access_management_context.adapters.secondary import OAuth2SsoGateway, SsoUrlValidator
 from identity_access_management_context.application.gateways import SsoGateway
 from identity_access_management_context.domain.entities import SsoConfiguration
-from identity_access_management_context.domain.exceptions import InvalidSsoSettingsException
+from identity_access_management_context.domain.exceptions import InvalidSsoCodeException, InvalidSsoSettingsException
 
 
 @pytest.fixture
@@ -358,3 +360,95 @@ async def test_multiple_users_authentication(oidc_server, sso_gateway):
 
     # Verify they're different users
     assert sso_user1.email != sso_user2.email
+
+
+async def _configured(sso_gateway: OAuth2SsoGateway, oidc_server) -> SsoConfiguration:
+    discovery = await sso_gateway.validate_discovery(
+        client_id=oidc_server["client_id"],
+        client_secret=oidc_server["client_secret"],
+        discovery_url=oidc_server["discovery_url"],
+    )
+    return SsoConfiguration(
+        client_id=oidc_server["client_id"],
+        client_secret=f"encrypted({oidc_server['client_secret']})",
+        discovery_url=oidc_server["discovery_url"],
+        authorization_endpoint=discovery.authorization_endpoint,
+        token_endpoint=discovery.token_endpoint,
+        userinfo_endpoint=discovery.userinfo_endpoint,
+        jwks_uri=discovery.jwks_uri,
+        updated_at=datetime.fromtimestamp(0),
+        client_secret_decrypted=oidc_server["client_secret"],
+    )
+
+
+async def _log_in(sso_gateway: OAuth2SsoGateway, oidc_server, claims: dict):
+    sub = f"{uuid4()}@example.com"
+    put = httpx.put(f"{oidc_server['issuer_url']}/users/{quote(sub)}", json={"email": sub, "name": "U", **claims})
+    assert put.status_code == 204, put.text
+    config = await _configured(sso_gateway, oidc_server)
+    authorized = httpx.post(await sso_gateway.get_authorize_url(config), data={"sub": sub}, follow_redirects=False)
+    code = parse_qs(urlparse(authorized.headers["location"]).query)["code"][0]
+    return await sso_gateway.validate_callback(config, code)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("claims", "expected"), [({"email_verified": True}, True), ({"email_verified": False}, False), ({}, None)]
+)
+async def test_the_provider_s_email_verification_is_read_from_its_user_info(sso_gateway, oidc_server, claims, expected):
+    assert (await _log_in(sso_gateway, oidc_server, claims)).email_verified is expected
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_does_not_list_the_claim_does_not_publish_it(sso_gateway, oidc_server):
+    """The mock's discovery document has no claims_supported, as Entra ID lists no email_verified."""
+    assert await sso_gateway.publishes_email_verified(await _configured(sso_gateway, oidc_server)) is False
+
+
+class _ServedDiscovery:
+    def __init__(self) -> None:
+        self.response = httpx.Response(200, json={})
+        self.requests: list[httpx.Request] = []
+
+
+@pytest.fixture
+def discovery(monkeypatch) -> _ServedDiscovery:
+    """Answers every outbound request of the gateway with `discovery.response`."""
+    served = _ServedDiscovery()
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        served.requests.append(request)
+        return served.response
+
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)
+    )
+    return served
+
+
+_CONFIG = _internal_config("https://idp.example.com/token", "https://idp.example.com/userinfo")
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_lists_the_claim_publishes_it(sso_gateway, discovery):
+    discovery.response = httpx.Response(200, json={"claims_supported": ["sub", "email_verified"]})
+
+    assert await sso_gateway.publishes_email_verified(_CONFIG) is True
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_discovery_document_fails_the_login(sso_gateway, discovery):
+    discovery.response = httpx.Response(503)
+
+    with pytest.raises(InvalidSsoCodeException):
+        await sso_gateway.publishes_email_verified(_CONFIG)
+
+
+@pytest.mark.asyncio
+async def test_a_disallowed_discovery_url_is_refused_before_any_request(strict_gateway, discovery):
+    config = replace(_CONFIG, discovery_url="https://169.254.169.254/latest/meta-data/")
+
+    with pytest.raises(InvalidSsoSettingsException):
+        await strict_gateway.publishes_email_verified(config)
+    assert discovery.requests == []

@@ -109,6 +109,13 @@ class UserNotFoundException(IdentityAccessManagementDomainError):
         super().__init__(f"The requested user with {uuid_or_email} was not found")
 
 
+class SsoEmailNotVerifiedException(IdentityAccessManagementDomainError):
+    """Raised when a first SSO login brings an email its provider did not verify"""
+
+    def __init__(self, email: str):
+        super().__init__(f"The SSO provider has not verified the email '{email}'")
+
+
 class EmailAlreadyUsedException(IdentityAccessManagementDomainError):
     """Raised when an email is already the email of another user"""
 
