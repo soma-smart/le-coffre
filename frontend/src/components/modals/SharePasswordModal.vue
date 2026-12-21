@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, computed } from 'vue'
 import { useToast } from 'primevue/usetoast'
+import { useConfirm } from 'primevue/useconfirm'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import type { AccessRole, Password, ShareStatus } from '@/domain/password/Password'
@@ -9,6 +10,7 @@ import { PasswordDomainError } from '@/domain/password/errors'
 import { useContainer } from '@/plugins/container'
 import { useGroupsStore } from '@/stores/groups'
 import { usePasswordAccessStore } from '@/stores/passwordAccess'
+import { useUserStore } from '@/stores/user'
 import { sortGroupsByName } from '@/utils/groupSort'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/relativeTime'
 
@@ -46,8 +48,10 @@ interface GroupAccessView {
 }
 
 const toast = useToast()
+const confirm = useConfirm()
 const { t } = useI18n()
 const groupsStore = useGroupsStore()
+const userStore = useUserStore()
 const passwordAccessStore = usePasswordAccessStore()
 const { groups: allGroups } = storeToRefs(groupsStore)
 
@@ -65,6 +69,14 @@ const loadingAccess = ref(false)
 const userAccessList = ref<UserAccessView[]>([])
 const groupAccessList = ref<GroupAccessView[]>([])
 const canManageSharing = computed(() => !!props.password?.canWrite)
+
+// Someone who cannot manage the password's sharing may still drop a share that
+// reached a group they own: nobody asked them before it landed there.
+const canRemoveIncomingShare = (group: GroupAccessView): boolean => {
+  const userId = userStore.currentUser?.id
+  if (canManageSharing.value || group.role === 'owner' || !userId) return false
+  return !!allGroups.value.find((g) => g.id === group.groupId)?.owners.includes(userId)
+}
 
 // Get groups that can be shared with (excluding groups that already have access), sorted by name
 const availableGroupsForSharing = computed(() => {
@@ -241,6 +253,47 @@ const sharePassword = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const removeIncomingShare = (group: GroupAccessView) => {
+  const password = props.password
+  if (!password) return
+
+  confirm.require({
+    header: t('components.sharePasswordModal.removeIncomingShareHeader'),
+    message: t('components.sharePasswordModal.removeIncomingShareMessage', {
+      password: password.name,
+      group: group.groupName,
+    }),
+    icon: 'pi pi-exclamation-triangle',
+    rejectLabel: t('common.cancel'),
+    acceptLabel: t('components.sharePasswordModal.removeIncomingShareAccept'),
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      loading.value = true
+      try {
+        await passwordUseCases.unshare.execute({ passwordId: password.id, groupId: group.groupId })
+        toast.add({
+          severity: 'success',
+          summary: t('common.success'),
+          detail: t('components.sharePasswordModal.removeIncomingShareSuccess'),
+          life: 5000,
+        })
+        passwordAccessStore.invalidatePasswordAccess()
+        emit('unshared')
+        // The viewer may have lost every access to the password with it.
+        visible.value = false
+      } catch (error) {
+        const detail =
+          error instanceof PasswordDomainError
+            ? error.message
+            : t('components.sharePasswordModal.unshareFailedFallback')
+        toast.add({ severity: 'error', summary: t('common.error'), detail, life: 5000 })
+      } finally {
+        loading.value = false
+      }
+    },
+  })
 }
 
 // Unshare password from group
@@ -557,6 +610,18 @@ onMounted(async () => {
                           v-tooltip="t('components.sharePasswordModal.revokeAccessTooltip')"
                         />
                       </div>
+                      <Button
+                        v-else-if="canRemoveIncomingShare(group)"
+                        icon="pi pi-sign-out"
+                        :label="t('components.sharePasswordModal.removeIncomingShareButton')"
+                        text
+                        severity="danger"
+                        size="small"
+                        :loading="loading"
+                        @click="removeIncomingShare(group)"
+                        v-tooltip="t('components.sharePasswordModal.removeIncomingShareTooltip')"
+                        data-testid="remove-incoming-share"
+                      />
                     </div>
 
                     <div

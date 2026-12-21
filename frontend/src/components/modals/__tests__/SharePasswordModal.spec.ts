@@ -9,12 +9,19 @@ import { CONTAINER_KEY } from '@/plugins/container'
 import { InMemoryPasswordRepository } from '@/infrastructure/in_memory/InMemoryPasswordRepository'
 import { InMemoryUserRepository } from '@/infrastructure/in_memory/InMemoryUserRepository'
 import { useGroupsStore } from '@/stores/groups'
+import { useUserStore } from '@/stores/user'
 import type { Password, PasswordAccess } from '@/domain/password/Password'
 import type { User } from '@/domain/user/User'
 import { createTestContext } from '@/test/componentTestHelpers'
 import i18n from '@/i18n'
 
 const t = i18n.global.t.bind(i18n.global)
+
+// Accepting every confirmation lets a spec drive a confirmed action end to end.
+const { confirmRequire } = vi.hoisted(() => ({
+  confirmRequire: vi.fn((options: { accept?: () => unknown }) => options.accept?.()),
+}))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: confirmRequire }) }))
 
 const DialogStub = defineComponent({
   props: ['visible'],
@@ -81,9 +88,9 @@ function seedGroups() {
 // the teardown clean.
 const mountedWrappers: { unmount: () => void }[] = []
 
-function mountModal(container: Container, pinia: Pinia) {
+function mountModal(container: Container, pinia: Pinia, password: Password = ownerPassword) {
   const wrapper = mount(SharePasswordModal, {
-    props: { visible: true, password: ownerPassword },
+    props: { visible: true, password },
     global: {
       plugins: [pinia],
       provide: { [CONTAINER_KEY as symbol]: container },
@@ -258,5 +265,85 @@ describe('SharePasswordModal', () => {
 
     const access = await repo.listAccess('pwd-1')
     expect(access.groups.find((group) => group.groupId === 'team-group')?.expiresAt).toBe(deadline)
+  })
+})
+
+// Seen by someone it was shared with: owned by a group they are not in, reaching
+// them through team-group, which user-1 owns and user-2 is a plain member of.
+const receivedPassword: Password = {
+  ...ownerPassword,
+  id: 'pwd-received',
+  name: 'Unsolicited',
+  groupId: 'someone-elses-group',
+  canWrite: false,
+  accessibleGroupIds: ['team-group'],
+}
+
+describe('SharePasswordModal, for a share someone received', () => {
+  afterEach(() => {
+    while (mountedWrappers.length) mountedWrappers.pop()?.unmount()
+  })
+
+  let repo: InMemoryPasswordRepository
+  let pinia: Pinia
+  let container: Container
+
+  beforeEach(() => {
+    confirmRequire.mockClear()
+    repo = new InMemoryPasswordRepository().seed(receivedPassword, 'secret')
+    ;({ pinia, container } = createTestContext({ passwordRepository: repo }))
+    seedGroups()
+  })
+
+  const signIn = (userId: string) => {
+    useUserStore().currentUser = makeUser(userId, userId)
+  }
+
+  it('offers an owner of the receiving group to remove the share', async () => {
+    signIn('user-1')
+
+    const wrapper = mountModal(container, pinia, receivedPassword)
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="remove-incoming-share"]')).toHaveLength(1)
+  })
+
+  it('does not offer it to a plain member of the receiving group', async () => {
+    signIn('user-2')
+
+    const wrapper = mountModal(container, pinia, receivedPassword)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="remove-incoming-share"]').exists()).toBe(false)
+  })
+
+  it('does not offer it to the owner of the password, who revokes shares as usual', async () => {
+    const ownerRepo = new InMemoryPasswordRepository().seed(ownerPassword, 'secret')
+    await ownerRepo.share('pwd-1', 'team-group')
+    ;({ pinia, container } = createTestContext({ passwordRepository: ownerRepo }))
+    seedGroups()
+    signIn('user-1')
+
+    const wrapper = mountModal(container, pinia)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="remove-incoming-share"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="change-duration"]')).toHaveLength(1)
+  })
+
+  it('removes the share once confirmed, then closes', async () => {
+    signIn('user-1')
+
+    const wrapper = mountModal(container, pinia, receivedPassword)
+    await flushPromises()
+    await wrapper.get('[data-testid="remove-incoming-share"]').trigger('click')
+    await flushPromises()
+
+    expect(confirmRequire).toHaveBeenCalledTimes(1)
+    const access = await repo.listAccess('pwd-received')
+    expect(access.groups.map((group) => group.groupId)).not.toContain('team-group')
+    expect(wrapper.emitted('unshared')).toHaveLength(1)
+    const visibility = wrapper.emitted('update:visible') ?? []
+    expect(visibility[visibility.length - 1]).toEqual([false])
   })
 })
