@@ -361,12 +361,14 @@ def get_create_one_time_link_usecase(
     ownership_service: PasswordOwnershipService = Depends(get_password_ownership_service),
     password_event_repository: PasswordEventRepository = Depends(get_password_event_repository),
     time_gateway: TimeGateway = Depends(get_time_gateway),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
     return CreateOneTimeLinkUseCase(
         one_time_link_repository,
         ownership_service,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 

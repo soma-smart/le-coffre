@@ -36,11 +36,13 @@ class UnreadableOneTimeLinkSweeper:
         for link in links:
             password_ids_by_creator[link.created_by_principal_id].add(link.password_id)
 
-        revoked = 0
-        for creator_id, password_ids in password_ids_by_creator.items():
-            readable = self.password_read_access_service.readable_among(creator_id, password_ids, now)
-            revoked += self.revoke_unreadable(creator_id, password_ids, readable, now)
-        return revoked
+        if not password_ids_by_creator:
+            return 0
+        readable = self.password_read_access_service.readable_by_principal(password_ids_by_creator, now)
+        return sum(
+            self.revoke_unreadable(creator_id, password_ids, readable[creator_id], now)
+            for creator_id, password_ids in password_ids_by_creator.items()
+        )
 
     def sweep_password(self, password_id: UUID, now: datetime) -> int:
         return self.sweep(self.one_time_link_repository.list_active_for_password(password_id, now, limit=None), now)

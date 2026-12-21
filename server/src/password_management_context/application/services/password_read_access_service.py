@@ -1,6 +1,6 @@
 """Service resolving who can read a password"""
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
 from uuid import UUID
 
@@ -32,13 +32,24 @@ class PasswordReadAccessService:
 
     def readable_among(self, principal_id: UUID, password_ids: Iterable[UUID], now: datetime) -> set[UUID]:
         """The passwords of the batch this principal can read: one permissions query, one lookup per group."""
-        permissions = self.password_permissions_repository.list_all_permissions_for_bulk(list(set(password_ids)))
-        belongs: dict[UUID, bool] = {}
-        return {
-            password_id
-            for password_id, group_permissions in permissions.items()
-            if self._reads_through_any(principal_id, group_permissions, now, belongs)
-        }
+        return self.readable_by_principal({principal_id: set(password_ids)}, now)[principal_id]
+
+    def readable_by_principal(
+        self, password_ids_by_principal: Mapping[UUID, Collection[UUID]], now: datetime
+    ) -> dict[UUID, set[UUID]]:
+        """Same answer for several principals at once, still from a single permissions query."""
+        all_ids = list({password_id for ids in password_ids_by_principal.values() for password_id in ids})
+        permissions = self.password_permissions_repository.list_all_permissions_for_bulk(all_ids)
+        readable: dict[UUID, set[UUID]] = {}
+        for principal_id, password_ids in password_ids_by_principal.items():
+            belongs: dict[UUID, bool] = {}
+            readable[principal_id] = {
+                password_id
+                for password_id in password_ids
+                if password_id in permissions
+                and self._reads_through_any(principal_id, permissions[password_id], now, belongs)
+            }
+        return readable
 
     def _reads_through_any(
         self,

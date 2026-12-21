@@ -1,4 +1,5 @@
 import logging
+from uuid import UUID
 
 from password_management_context.application.commands import UnshareResourceCommand
 from password_management_context.application.gateways import (
@@ -78,7 +79,6 @@ class UnshareAccessUseCase(TracedUseCase):
 
         # Revoke all access from the target group
         self.password_permissions_repository.revoke_access(command.group_id, command.password_id)
-        self.one_time_link_sweeper.sweep_password(command.password_id, self.time_gateway.get_current_time())
 
         logger.info(
             "Password share revoked",
@@ -98,3 +98,15 @@ class UnshareAccessUseCase(TracedUseCase):
         )
         event_storage_service = PasswordEventStorageService(self.password_event_repository)
         event_storage_service.store_event(event)
+
+        self._revoke_links_now_unreadable(command.password_id)
+
+    def _revoke_links_now_unreadable(self, password_id: UUID) -> None:
+        # Opening such a link is already refused, and any listing sweeps it later.
+        # The removal is committed by now, so a failure here must not turn it into an error.
+        try:
+            self.one_time_link_sweeper.sweep_password(password_id, self.time_gateway.get_current_time())
+        except Exception:
+            logger.exception(
+                "Could not revoke one-time links after a share removal", extra={"password_id": str(password_id)}
+            )

@@ -13,7 +13,11 @@ from password_management_context.application.commands import (
     UnshareResourceCommand,
     UpdateShareExpirationCommand,
 )
-from password_management_context.application.services import OneTimeLinkAuditAssembler
+from password_management_context.application.services import (
+    OneTimeLinkAuditAssembler,
+    PasswordReadAccessService,
+    UnreadableOneTimeLinkSweeper,
+)
 from password_management_context.application.use_cases import (
     ConsumeOneTimeLinkUseCase,
     CreateOneTimeLinkUseCase,
@@ -25,6 +29,7 @@ from password_management_context.application.use_cases import (
     UpdateShareExpirationUseCase,
 )
 from password_management_context.domain.entities import Password
+from password_management_context.domain.entities.one_time_link import MAX_ACTIVE_LINKS_PER_PASSWORD
 from password_management_context.domain.exceptions import OneTimeLinkNotFoundError, OneTimeLinkRevokedError
 from password_management_context.domain.value_objects import OneTimeLinkRevocationReason, PasswordPermission
 from shared_kernel.domain.entities import AuthenticatedUser
@@ -58,9 +63,15 @@ def password(password_repository, password_permissions_repository, group_access_
 
 
 @pytest.fixture
-def create_use_case(one_time_link_repository, password_ownership_service, password_event_repository, time_gateway):
+def create_use_case(
+    one_time_link_repository, password_ownership_service, password_event_repository, time_gateway, one_time_link_sweeper
+):
     return CreateOneTimeLinkUseCase(
-        one_time_link_repository, password_ownership_service, password_event_repository, time_gateway
+        one_time_link_repository,
+        password_ownership_service,
+        password_event_repository,
+        time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -300,3 +311,85 @@ def test_given_a_lapsed_share_when_an_admin_lists_every_link_then_the_link_shows
     assert active.total == 0
     (item,) = history.links
     assert item.revocation_reason == OneTimeLinkRevocationReason.CREATOR_LOST_ACCESS
+
+
+def test_given_the_cap_is_filled_by_links_of_a_lapsed_share_when_an_owner_issues_one_then_it_is_created(
+    create_use_case, group_access_gateway, time_gateway, one_time_link_repository, password
+):
+    dead = [_issue(create_use_case, password, ALICE) for _ in range(MAX_ACTIVE_LINKS_PER_PASSWORD)]
+    group_access_gateway._group_owners[OWNER_GROUP_ID].discard(ALICE)
+    time_gateway.set_current_time(AFTER_SHARE_ENDS)
+
+    created = _issue(create_use_case, password, BOB)
+
+    assert created.id in one_time_link_repository.storage
+    for link in dead:
+        _assert_lost_access(one_time_link_repository, link.id)
+
+
+class _FailingSweeper:
+    def sweep_password(self, password_id, now):
+        raise RuntimeError("database unavailable")
+
+
+def test_given_the_link_sweep_fails_when_a_share_is_removed_then_the_removal_still_succeeds_and_is_recorded(
+    password_repository,
+    password_permissions_repository,
+    group_access_gateway,
+    domain_event_publisher,
+    password_event_repository,
+    time_gateway,
+    password,
+    alices_link,
+):
+    use_case = UnshareAccessUseCase(
+        password_repository,
+        password_permissions_repository,
+        group_access_gateway,
+        domain_event_publisher,
+        password_event_repository,
+        time_gateway,
+        _FailingSweeper(),
+    )
+
+    use_case.execute(UnshareResourceCommand(BOB, TEAM_GROUP_ID, password.id))
+
+    assert TEAM_GROUP_ID not in password_permissions_repository.list_all_permissions_for(password.id)
+    assert [e["event_type"] for e in password_event_repository.events].count("PasswordUnsharedEvent") == 1
+
+
+class _CountingPermissions:
+    def __init__(self, inner):
+        self._inner = inner
+        self.bulk_reads = 0
+
+    def list_all_permissions_for(self, password_id):
+        return self._inner.list_all_permissions_for(password_id)
+
+    def list_all_permissions_for_bulk(self, password_ids):
+        self.bulk_reads += 1
+        return self._inner.list_all_permissions_for_bulk(password_ids)
+
+
+def test_given_links_of_several_creators_when_an_admin_lists_them_then_permissions_are_read_once(
+    create_use_case,
+    one_time_link_repository,
+    audit_assembler,
+    time_gateway,
+    password_permissions_repository,
+    group_access_gateway,
+    password,
+):
+    carol = UUID("00000000-0000-0000-0000-00000000a003")
+    group_access_gateway.set_group_owner(OWNER_GROUP_ID, carol)
+    for creator in (ALICE, BOB, carol):
+        _issue(create_use_case, password, creator)
+    counting = _CountingPermissions(password_permissions_repository)
+    sweeper = UnreadableOneTimeLinkSweeper(
+        one_time_link_repository, PasswordReadAccessService(counting, group_access_gateway)
+    )
+    use_case = ListOneTimeLinksForAdminUseCase(one_time_link_repository, audit_assembler, time_gateway, sweeper)
+
+    use_case.execute(ListOneTimeLinksForAdminCommand(requesting_user=ADMIN))
+
+    assert counting.bulk_reads == 1

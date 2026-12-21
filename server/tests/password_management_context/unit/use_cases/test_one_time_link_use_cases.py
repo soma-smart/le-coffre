@@ -90,12 +90,14 @@ def create_use_case(
     password_ownership_service: PasswordOwnershipService,
     password_event_repository: FakePasswordEventRepository,
     time_gateway: FakeTimeGateway,
+    one_time_link_sweeper,
 ):
     return CreateOneTimeLinkUseCase(
         one_time_link_repository,
         password_ownership_service,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 

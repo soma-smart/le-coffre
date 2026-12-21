@@ -89,9 +89,11 @@ def ownership_service(password_repository, password_permissions_repository, grou
 
 
 @pytest.fixture
-def create_use_case(one_time_link_repository, ownership_service, password_event_repository, time_gateway):
+def create_use_case(
+    one_time_link_repository, ownership_service, password_event_repository, time_gateway, one_time_link_sweeper
+):
     return CreateOneTimeLinkUseCase(
-        one_time_link_repository, ownership_service, password_event_repository, time_gateway
+        one_time_link_repository, ownership_service, password_event_repository, time_gateway, one_time_link_sweeper
     )
 
 
