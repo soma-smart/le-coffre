@@ -107,6 +107,12 @@
       "years2": "2 years",
       "years3": "3 years",
       "custom": "Custom…"
+    },
+    "incomingShare": {
+      "header": "Remove this share?",
+      "message": "Remove “{password}” from the group {group}? Its members will no longer reach it through this group. Only its owners can share it again.",
+      "accept": "Remove",
+      "success": "Share removed"
     }
   },
   "auth": {
@@ -673,7 +679,8 @@
       "deleteConfirmHeader": "Confirm Deletion",
       "deletedSummary": "Deleted",
       "deletedDetail": "Password deleted successfully",
-      "deleteFailedDetail": "Failed to delete password"
+      "deleteFailedDetail": "Failed to delete password",
+      "removeIncomingShare": "Remove this share from your vault"
     },
     "passwordGroupListPane": {
       "title": "Groups",
@@ -908,10 +915,6 @@
       "revokeAccessTooltip": "Remove group access",
       "removeIncomingShareButton": "Remove",
       "removeIncomingShareTooltip": "Remove this share from your group",
-      "removeIncomingShareHeader": "Remove this share?",
-      "removeIncomingShareMessage": "Remove “{password}” from the group {group}? Its members will no longer reach it through this group. Only its owners can share it again.",
-      "removeIncomingShareAccept": "Remove",
-      "removeIncomingShareSuccess": "Share removed",
       "cancelButton": "Cancel",
       "saveButton": "Save",
       "closeButton": "Close",

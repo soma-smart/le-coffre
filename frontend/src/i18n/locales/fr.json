@@ -107,6 +107,12 @@
       "years2": "2 ans",
       "years3": "3 ans",
       "custom": "Personnalisé…"
+    },
+    "incomingShare": {
+      "header": "Retirer ce partage ?",
+      "message": "Retirer « {password} » du groupe {group} ? Ses membres n'y auront plus accès par ce groupe. Seuls ses propriétaires pourront le partager à nouveau.",
+      "accept": "Retirer",
+      "success": "Partage retiré"
     }
   },
   "auth": {
@@ -673,7 +679,8 @@
       "deleteConfirmHeader": "Confirmer la suppression",
       "deletedSummary": "Supprimé",
       "deletedDetail": "Mot de passe supprimé avec succès",
-      "deleteFailedDetail": "Échec de la suppression du mot de passe"
+      "deleteFailedDetail": "Échec de la suppression du mot de passe",
+      "removeIncomingShare": "Retirer ce partage de votre coffre"
     },
     "passwordGroupListPane": {
       "title": "Groupes",
@@ -908,10 +915,6 @@
       "revokeAccessTooltip": "Retirer l'accès du groupe",
       "removeIncomingShareButton": "Retirer",
       "removeIncomingShareTooltip": "Retirer ce partage de votre groupe",
-      "removeIncomingShareHeader": "Retirer ce partage ?",
-      "removeIncomingShareMessage": "Retirer « {password} » du groupe {group} ? Ses membres n'y auront plus accès par ce groupe. Seuls ses propriétaires pourront le partager à nouveau.",
-      "removeIncomingShareAccept": "Retirer",
-      "removeIncomingShareSuccess": "Partage retiré",
       "cancelButton": "Annuler",
       "saveButton": "Enregistrer",
       "closeButton": "Fermer",

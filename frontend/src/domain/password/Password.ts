@@ -182,6 +182,19 @@ export function isPasswordStale(password: Password, now: Date = new Date()): boo
  * that can read this" must go through this helper instead of inlining the
  * fallback, so the invariant stays in one place.
  */
+/**
+ * The groups a share reached this viewer through and that they may drop: the
+ * ones they own, never the owning group. Empty for the password's owners, who
+ * manage every share from the sharing dialog.
+ */
+export function removableIncomingShareGroupIds(
+  password: Password,
+  ownsGroup: (groupId: string) => boolean,
+): string[] {
+  if (password.canWrite) return []
+  return password.accessibleGroupIds.filter((id) => id !== password.groupId && ownsGroup(id))
+}
+
 export function accessibleGroupIdsFor(password: Password): string[] {
   return password.accessibleGroupIds.length > 0 ? password.accessibleGroupIds : [password.groupId]
 }

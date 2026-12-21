@@ -84,6 +84,18 @@
           v-tooltip.top="!canWriteInContext ? t('common.noWriteAccessToPassword') : undefined"
           @click="handleDelete"
         />
+        <Button
+          v-if="removableShareGroupIds.length > 0"
+          icon="pi pi-sign-out"
+          text
+          rounded
+          severity="danger"
+          :aria-label="t('components.passwordDetailPane.removeIncomingShare')"
+          v-tooltip.top="t('components.passwordDetailPane.removeIncomingShare')"
+          :loading="isRemovingShare"
+          data-testid="remove-incoming-share"
+          @click="handleRemoveIncomingShare"
+        />
       </div>
     </div>
 
@@ -97,8 +109,16 @@ import { computed, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import { useI18n } from 'vue-i18n'
-import { severityForShareStatus, shareStatusOf, type Password } from '@/domain/password/Password'
+import {
+  removableIncomingShareGroupIds,
+  severityForShareStatus,
+  shareStatusOf,
+  type Password,
+} from '@/domain/password/Password'
 import { useContainer } from '@/plugins/container'
+import { useGroupsStore } from '@/stores/groups'
+import { usePasswordAccessStore } from '@/stores/passwordAccess'
+import { useUserStore } from '@/stores/user'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/relativeTime'
 
 const props = defineProps<{
@@ -115,6 +135,7 @@ const emit = defineEmits<{
   history: [password: Password]
   oneTimeLink: [password: Password]
   deleted: []
+  unshared: []
   back: []
 }>()
 
@@ -124,6 +145,66 @@ const { t } = useI18n()
 const { passwords: passwordUseCases } = useContainer()
 
 const isDeleting = ref(false)
+const isRemovingShare = ref(false)
+const groupsStore = useGroupsStore()
+const userStore = useUserStore()
+const passwordAccessStore = usePasswordAccessStore()
+
+const removableShareGroupIds = computed(() => {
+  const userId = userStore.currentUser?.id
+  if (!props.password || !userId) return []
+  return removableIncomingShareGroupIds(
+    props.password,
+    (groupId) => !!groupsStore.groups.find((g) => g.id === groupId)?.owners.includes(userId),
+  )
+})
+
+const handleRemoveIncomingShare = () => {
+  const password = props.password
+  const groupIds = removableShareGroupIds.value
+  if (!password || groupIds.length === 0) return
+  // Reached through several of the viewer's groups: the dialog lets them pick
+  // which share to drop instead of cutting them all at once.
+  if (groupIds.length > 1) {
+    emit('share', password)
+    return
+  }
+  const groupId = groupIds[0]
+  const groupName = groupsStore.groups.find((g) => g.id === groupId)?.name ?? groupId
+
+  confirm.require({
+    header: t('common.incomingShare.header'),
+    message: t('common.incomingShare.message', { password: password.name, group: groupName }),
+    icon: 'pi pi-exclamation-triangle',
+    rejectLabel: t('common.cancel'),
+    acceptLabel: t('common.incomingShare.accept'),
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      isRemovingShare.value = true
+      try {
+        await passwordUseCases.unshare.execute({ passwordId: password.id, groupId })
+        toast.add({
+          severity: 'success',
+          summary: t('common.success'),
+          detail: t('common.incomingShare.success'),
+          life: 3000,
+        })
+        passwordAccessStore.invalidatePasswordAccess()
+        emit('unshared')
+      } catch (error) {
+        console.error('Error removing a share:', error)
+        toast.add({
+          severity: 'error',
+          summary: t('common.error'),
+          detail: t('components.sharePasswordModal.unshareFailedFallback'),
+          life: 3000,
+        })
+      } finally {
+        isRemovingShare.value = false
+      }
+    },
+  })
+}
 
 const canWriteInContext = computed(() => {
   if (!props.password || !props.password.canWrite) return false

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   accessibleGroupIdsFor,
   eventSeverity,
+  removableIncomingShareGroupIds,
   folderLabelOf,
   folderNamesOf,
   humanizeEventType,
@@ -275,5 +276,31 @@ describe('passwordSubtitle', () => {
   it('returns an empty string when there is nothing to show', () => {
     const password = makePassword({ folder: 'default', login: null })
     expect(passwordSubtitle(password)).toBe('')
+  })
+})
+
+describe('removableIncomingShareGroupIds', () => {
+  const received: Password = {
+    id: 'pwd-1',
+    name: 'Shared',
+    folder: 'default',
+    groupId: 'owner-group',
+    createdAt: '2024-01-01T00:00:00Z',
+    lastUpdatedAt: '2024-01-01T00:00:00Z',
+    canRead: true,
+    canWrite: false,
+    login: null,
+    url: null,
+    accessibleGroupIds: ['owner-group', 'my-group', 'team-i-only-join'],
+    accessExpiresAt: null,
+  }
+  const owns = (groupId: string) => groupId === 'my-group' || groupId === 'owner-group'
+
+  it('keeps the receiving groups the viewer owns, never the owning group', () => {
+    expect(removableIncomingShareGroupIds(received, owns)).toEqual(['my-group'])
+  })
+
+  it('is empty for the password owners, who manage shares from the sharing dialog', () => {
+    expect(removableIncomingShareGroupIds({ ...received, canWrite: true }, owns)).toEqual([])
   })
 })

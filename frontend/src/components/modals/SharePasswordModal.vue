@@ -260,14 +260,14 @@ const removeIncomingShare = (group: GroupAccessView) => {
   if (!password) return
 
   confirm.require({
-    header: t('components.sharePasswordModal.removeIncomingShareHeader'),
-    message: t('components.sharePasswordModal.removeIncomingShareMessage', {
+    header: t('common.incomingShare.header'),
+    message: t('common.incomingShare.message', {
       password: password.name,
       group: group.groupName,
     }),
     icon: 'pi pi-exclamation-triangle',
     rejectLabel: t('common.cancel'),
-    acceptLabel: t('components.sharePasswordModal.removeIncomingShareAccept'),
+    acceptLabel: t('common.incomingShare.accept'),
     acceptClass: 'p-button-danger',
     accept: async () => {
       loading.value = true
@@ -276,7 +276,7 @@ const removeIncomingShare = (group: GroupAccessView) => {
         toast.add({
           severity: 'success',
           summary: t('common.success'),
-          detail: t('components.sharePasswordModal.removeIncomingShareSuccess'),
+          detail: t('common.incomingShare.success'),
           life: 5000,
         })
         passwordAccessStore.invalidatePasswordAccess()
