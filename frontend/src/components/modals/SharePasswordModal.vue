@@ -68,14 +68,25 @@ const loading = ref(false)
 const loadingAccess = ref(false)
 const userAccessList = ref<UserAccessView[]>([])
 const groupAccessList = ref<GroupAccessView[]>([])
-const canManageSharing = computed(() => !!props.password?.canWrite)
+const ownsGroup = (groupId: string): boolean => {
+  const userId = userStore.currentUser?.id
+  return !!userId && !!allGroups.value.find((g) => g.id === groupId)?.owners.includes(userId)
+}
+
+// Sharing is managed by the owners of the owning group, as the API enforces;
+// its plain members can write the password but not share it.
+const canManageSharing = computed(() => !!props.password && ownsGroup(props.password.groupId))
 
 // Someone who cannot manage the password's sharing may still drop a share that
 // reached a group they own: nobody asked them before it landed there.
-const canRemoveIncomingShare = (group: GroupAccessView): boolean => {
-  const userId = userStore.currentUser?.id
-  if (canManageSharing.value || group.role === 'owner' || !userId) return false
-  return !!allGroups.value.find((g) => g.id === group.groupId)?.owners.includes(userId)
+const canRemoveIncomingShare = (group: GroupAccessView): boolean =>
+  !canManageSharing.value && group.role !== 'owner' && ownsGroup(group.groupId)
+
+// Enter shares from anywhere in the form, except on a button, which it activates.
+const onEnter = (event: KeyboardEvent) => {
+  if (event.target instanceof HTMLElement && event.target.closest('button')) return
+  event.preventDefault()
+  if (canManageSharing.value && !!selectedGroupId.value && !loading.value) sharePassword()
 }
 
 // Get groups that can be shared with (excluding groups that already have access), sorted by name
@@ -412,12 +423,8 @@ onMounted(async () => {
       <ProgressSpinner />
     </div>
 
-    <div
-      v-else
-      class="flex flex-col gap-4"
-      @keydown.enter.prevent="canManageSharing && !!selectedGroupId && !loading && sharePassword()"
-    >
-      <!-- Share with new group (only for users with write access) -->
+    <div v-else class="flex flex-col gap-4" @keydown.enter="onEnter">
+      <!-- Share with new group (only for the owners of the owning group) -->
       <div v-if="canManageSharing" class="flex flex-col gap-4 pb-4 border-b">
         <h3 class="font-semibold text-lg">
           {{ t('components.sharePasswordModal.shareWithGroupTitle') }}

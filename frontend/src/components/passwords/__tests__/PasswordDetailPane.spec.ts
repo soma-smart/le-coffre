@@ -310,7 +310,8 @@ describe('PasswordDetailPane, for a share the viewer received', () => {
   })
 
   it('does not offer it to the owners of the password', () => {
-    const wrapper = mountPane(container, pinia, { password: { ...received, canWrite: true } })
+    const owned = { ...received, groupId: 'my-team', canWrite: true }
+    const wrapper = mountPane(container, pinia, { password: owned })
 
     expect(removeButton(wrapper).exists()).toBe(false)
   })

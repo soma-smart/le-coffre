@@ -114,6 +114,7 @@ describe('SharePasswordModal', () => {
     repo = new InMemoryPasswordRepository().seed(ownerPassword, 'secret')
     ;({ pinia, container } = createTestContext({ passwordRepository: repo }))
     seedGroups()
+    useUserStore().currentUser = makeUser('user-1', 'Owner')
   })
 
   it('lists the groups that have access in the group access view', async () => {
@@ -345,5 +346,43 @@ describe('SharePasswordModal, for a share someone received', () => {
     expect(wrapper.emitted('unshared')).toHaveLength(1)
     const visibility = wrapper.emitted('update:visible') ?? []
     expect(visibility[visibility.length - 1]).toEqual([false])
+  })
+
+  it('leaves Enter on the remove button to the button itself', async () => {
+    signIn('user-1')
+
+    const wrapper = mountModal(container, pinia, receivedPassword)
+    await flushPromises()
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    wrapper.get('[data-testid="remove-incoming-share"]').element.dispatchEvent(enter)
+
+    expect(enter.defaultPrevented).toBe(false)
+  })
+
+  it('offers it to a plain member of the owning group, who cannot manage its shares', async () => {
+    const memberPassword: Password = {
+      ...receivedPassword,
+      id: 'pwd-member',
+      groupId: 'members-group',
+      canWrite: true,
+    }
+    const memberRepo = new InMemoryPasswordRepository().seed(memberPassword, 'secret')
+    ;({ pinia, container } = createTestContext({ passwordRepository: memberRepo }))
+    seedGroups()
+    useGroupsStore().groups.push({
+      id: 'members-group',
+      name: 'Members',
+      isPersonal: false,
+      userId: null,
+      owners: ['user-2'],
+      members: ['user-1', 'user-2'],
+    })
+    signIn('user-1')
+
+    const wrapper = mountModal(container, pinia, memberPassword)
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="remove-incoming-share"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="change-duration"]').exists()).toBe(false)
   })
 })
