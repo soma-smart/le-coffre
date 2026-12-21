@@ -23,12 +23,12 @@ dev = [
   "pytest>=9.2.0",
   "pytest-asyncio>=1.5.0",
   "pytest-watcher>=0.6.3",
-  "pytest-xdist>=3.8.0",
+  "pytest-xdist>=3.9.0",
   "ruff>=0.17.6",
   "smtpdfix>=0.5.3",
 ]
 monitoring = [
-    "opentelemetry-instrumentation-fastapi>=0.66b0",
+    "opentelemetry-instrumentation-fastapi>=0.67b2",
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-instrumentation-sqlalchemy>=0.66b0",
     "opentelemetry-exporter-otlp-proto-http>=1.45.3",
