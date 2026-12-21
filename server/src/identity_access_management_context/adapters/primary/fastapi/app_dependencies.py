@@ -18,6 +18,7 @@ from identity_access_management_context.adapters.secondary.group_access_gateway_
     GroupAccessGatewayAdapter,
 )
 from identity_access_management_context.adapters.secondary.private_api import (
+    PrivateApiGroupPasswordCountGateway,
     PrivateApiGroupPasswordsPurgeGateway,
     PrivateApiGroupUsageGateway,
     PrivateApiOneTimeLinkRevocationGateway,
@@ -44,6 +45,7 @@ from identity_access_management_context.application.gateways import (
     ExtensionPairingRepository,
     GroupEventRepository,
     GroupMemberRepository,
+    GroupPasswordCountGateway,
     GroupPasswordsPurgeGateway,
     GroupRepository,
     GroupUsageGateway,
@@ -92,6 +94,7 @@ from identity_access_management_context.application.use_cases import (
     GetServiceAccountMeUseCase,
     GetSsoAuthorizeUrlUseCase,
     GetStatisticForAdminUseCase,
+    GetUserDeletionPreviewUseCase,
     GetUserMeUseCase,
     GetUserUseCase,
     IsSsoConfigSetUseCase,
@@ -119,6 +122,7 @@ from identity_access_management_context.application.use_cases import (
     UpdateUserUseCase,
 )
 from password_management_context.adapters.primary.private_api import (
+    GroupPasswordCountApi,
     GroupPasswordsPurgeApi,
     GroupUsageApi,
     OneTimeLinkRevocationApi,
@@ -131,6 +135,7 @@ from password_management_context.adapters.secondary import (
 )
 from password_management_context.application.services import PasswordReadAccessService
 from password_management_context.application.use_cases import (
+    CountGroupPasswordsUseCase,
     IsGroupUsedUseCase,
     PurgeGroupPasswordsUseCase,
     RevokeUnreadableOneTimeLinksForCreatorUseCase,
@@ -256,6 +261,11 @@ def get_group_passwords_purge_gateway(
     return PrivateApiGroupPasswordsPurgeGateway(GroupPasswordsPurgeApi(purge_use_case))
 
 
+def get_group_password_count_gateway(session: Session = Depends(get_session)) -> GroupPasswordCountGateway:
+    count_use_case = CountGroupPasswordsUseCase(SqlPasswordPermissionsRepository(session))
+    return PrivateApiGroupPasswordCountGateway(GroupPasswordCountApi(count_use_case))
+
+
 def get_user_repository(session: Session = Depends(get_session)) -> UserRepository:
     return SqlUserRepository(session)
 
@@ -378,6 +388,7 @@ def get_delete_user_usecase(
         get_service_account_departure_notice_service
     ),
     group_passwords_purge_gateway: GroupPasswordsPurgeGateway = Depends(get_group_passwords_purge_gateway),
+    group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -394,6 +405,19 @@ def get_delete_user_usecase(
         group_usage_gateway,
         service_account_departure_notice_service,
         group_passwords_purge_gateway,
+        group_event_repository,
+    )
+
+
+def get_user_deletion_preview_usecase(
+    user_repository: UserRepository = Depends(get_user_repository),
+    group_repository: GroupRepository = Depends(get_group_repository),
+    group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
+    group_usage_gateway: GroupUsageGateway = Depends(get_group_usage_gateway),
+    group_password_count_gateway: GroupPasswordCountGateway = Depends(get_group_password_count_gateway),
+) -> GetUserDeletionPreviewUseCase:
+    return GetUserDeletionPreviewUseCase(
+        user_repository, group_repository, group_member_repository, group_usage_gateway, group_password_count_gateway
     )
 
 

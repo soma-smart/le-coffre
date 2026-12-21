@@ -1,5 +1,6 @@
 from .check_access_command import CheckAccessCommand
 from .consume_one_time_link_command import ConsumeOneTimeLinkCommand
+from .count_group_passwords_command import CountGroupPasswordsCommand
 from .create_one_time_link_command import CreateOneTimeLinkCommand
 from .create_password_command import CreatePasswordCommand
 from .delete_password_command import DeletePasswordCommand
@@ -26,6 +27,7 @@ from .update_password_command import UpdatePasswordCommand
 from .update_share_expiration_command import UpdateShareExpirationCommand
 
 __all__ = [
+    "CountGroupPasswordsCommand",
     "CreatePasswordCommand",
     "UpdatePasswordCommand",
     "GetPasswordCommand",
