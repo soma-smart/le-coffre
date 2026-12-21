@@ -5,6 +5,7 @@ from identity_access_management_context.application.gateways import (
     AdminEventRepository,
     AuthSessionRepository,
     GroupMemberRepository,
+    GroupPasswordsPurgeGateway,
     GroupRepository,
     GroupUsageGateway,
     OneTimeLinkRevocationGateway,
@@ -47,6 +48,7 @@ class DeleteUserUseCase(TracedUseCase):
         service_account_revocation_service: ServiceAccountRevocationService,
         group_usage_gateway: GroupUsageGateway,
         service_account_departure_notice_service: ServiceAccountDepartureNoticeService,
+        group_passwords_purge_gateway: GroupPasswordsPurgeGateway,
     ):
         self.user_repository = user_repository
         self.group_repository = group_repository
@@ -61,6 +63,7 @@ class DeleteUserUseCase(TracedUseCase):
         self._service_account_revocation_service = service_account_revocation_service
         self._group_usage_gateway = group_usage_gateway
         self._service_account_departure_notice_service = service_account_departure_notice_service
+        self._group_passwords_purge_gateway = group_passwords_purge_gateway
 
     def execute(self, command: DeleteUserCommand) -> None:
         AdminPermissionChecker().ensure_admin(command.requesting_user, "delete users")
@@ -137,6 +140,18 @@ class DeleteUserUseCase(TracedUseCase):
             doomed_groups.append(personal_group)
         self._service_account_revocation_service.revoke_for_groups(doomed_groups, command.requesting_user.user_id)
 
+        # Before the account goes: a failure here leaves it for the admin to delete again,
+        # rather than its passwords readable through their shares with nobody left to manage them.
+        if personal_group is not None:
+            purged = self._group_passwords_purge_gateway.purge_group_passwords(
+                personal_group.id, command.requesting_user.user_id
+            )
+            if purged:
+                logger.info(
+                    "Deleted the passwords of a deleted user's personal space",
+                    extra={"user_id": str(user_id), "deleted_count": purged},
+                )
+
         for group in orphaned_groups:
             self.group_member_repository.delete_by_group_id(group.id)
             self.group_repository.delete_group(group.id)
@@ -164,9 +179,19 @@ class DeleteUserUseCase(TracedUseCase):
             },
         )
 
-        # Delete personal group after event (so password context can clean up)
+        # Its passwords were purged above.
         if personal_group:
             self.group_repository.delete_group(personal_group.id)
+            # Again, now that nothing can add to it: a password created since the first pass
+            # would outlive the account. The deletion is done, so a failure is only logged.
+            try:
+                self._group_passwords_purge_gateway.purge_group_passwords(
+                    personal_group.id, command.requesting_user.user_id
+                )
+            except Exception:
+                logger.exception(
+                    "Could not purge the personal space of a deleted user again", extra={"user_id": str(user_id)}
+                )
 
         # Last: a failed notice must not leave the deletion half done.
         try:

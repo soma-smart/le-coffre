@@ -178,8 +178,8 @@ def test_should_raise_error_when_getting_nonexistent_password(sql_password_repos
         sql_password_repository.get_by_id(non_existent_id)
 
 
-# Method: delete_by_owner_group
-def test_should_delete_all_passwords_when_deleting_by_owner_group(
+# Method: delete_many
+def test_should_delete_the_given_passwords_when_deleting_many(
     sql_password_repository, sql_password_permissions_repository
 ):
     # Given
@@ -223,7 +223,7 @@ def test_should_delete_all_passwords_when_deleting_by_owner_group(
     sql_password_permissions_repository.set_owner(group_id, password3_id)
 
     # When
-    sql_password_repository.delete_by_owner_group(group_id)
+    sql_password_repository.delete_many([password1_id, password2_id, password3_id])
 
     # Then
     with pytest.raises(PasswordNotFoundError):
@@ -234,7 +234,7 @@ def test_should_delete_all_passwords_when_deleting_by_owner_group(
         sql_password_repository.get_by_id(password3_id)
 
 
-def test_should_not_delete_passwords_owned_by_other_groups_when_deleting_by_owner_group(
+def test_should_only_delete_the_given_passwords_when_deleting_many(
     sql_password_repository, sql_password_permissions_repository
 ):
     # Given
@@ -266,7 +266,7 @@ def test_should_not_delete_passwords_owned_by_other_groups_when_deleting_by_owne
     sql_password_permissions_repository.set_owner(group2_id, password2_id)
 
     # When
-    sql_password_repository.delete_by_owner_group(group1_id)
+    sql_password_repository.delete_many([password1_id])
 
     # Then
     with pytest.raises(PasswordNotFoundError):
@@ -276,14 +276,12 @@ def test_should_not_delete_passwords_owned_by_other_groups_when_deleting_by_owne
     assert retrieved.id == password2_id
 
 
-def test_should_do_nothing_when_deleting_by_owner_group_with_no_passwords(
+def test_should_skip_passwords_already_gone_when_deleting_many(
     sql_password_repository,
 ):
-    # Given
-    group_id = uuid4()
-
     # When / Then - should not raise any exception
-    sql_password_repository.delete_by_owner_group(group_id)
+    sql_password_repository.delete_many([uuid4()])
+    sql_password_repository.delete_many([])
 
 
 def test_should_return_zero_when_no_passwords_exist_for_count(sql_password_repository):

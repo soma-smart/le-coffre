@@ -21,8 +21,8 @@ class PasswordRepository(Protocol):
         """Delete password by UUID"""
         ...
 
-    def delete_by_owner_group(self, group_id: UUID) -> None:
-        """Delete all passwords owned by a specific group"""
+    def delete_many(self, password_ids: list[UUID]) -> None:
+        """Delete these passwords, skipping those already gone"""
         ...
 
     def update(self, password: Password) -> None:
