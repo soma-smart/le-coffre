@@ -196,12 +196,8 @@ class DeleteUserUseCase(TracedUseCase):
         for group in orphaned_groups:
             self.group_member_repository.delete_by_group_id(group.id)
             self.group_repository.delete_group(group.id)
+        # Cleanup first, history after: a failed history write must not skip it.
         for group in deleted_by_decision:
-            self._record_group_event(
-                GroupDeletedEvent(group_id=group.id, deleted_by_principal_id=command.requesting_user.user_id),
-                command.requesting_user.user_id,
-                {"group_id": str(group.id)},
-            )
             # Again, now that nothing can add to it, as for the personal space below.
             try:
                 self._group_passwords_purge_gateway.purge_group_passwords(group.id, command.requesting_user.user_id)
@@ -214,6 +210,18 @@ class DeleteUserUseCase(TracedUseCase):
                 logger.exception(
                     "Could not revoke one-time links after a group deletion", extra={"user_id": str(member_id)}
                 )
+        for group in deleted_by_decision:
+            self._record_group_event(
+                GroupDeletedEvent(group_id=group.id, deleted_by_principal_id=command.requesting_user.user_id),
+                command.requesting_user.user_id,
+                {"group_id": str(group.id)},
+            )
+
+        # Last check before the user goes: a co-owner who left meanwhile, a new owner included, would
+        # leave the group without any owner. The account stays and the admin decides from a new preview.
+        now_sole = sorted(group.name for group in surviving_groups if self._is_sole_owner(group, user_id))
+        if now_sole:
+            raise CannotDeleteSoleOwnerOfUsedGroupsException(user_id, now_sole)
 
         # Remove user from all remaining groups (including as owner/member) in one operation
         self.group_member_repository.remove_principal_from_all_groups(user_id)

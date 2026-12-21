@@ -1207,3 +1207,32 @@ def test_given_revoking_a_member_s_links_fails_when_deleting_the_user_then_the_d
 
     assert user_repository.get_by_id(user_id) is None
     assert "Could not revoke one-time links" in caplog.text
+
+
+def test_given_the_new_owner_leaves_after_the_hand_over_when_deleting_the_user_then_the_leaver_stays_its_owner(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_member_repository,
+    one_time_link_revocation_gateway,
+    monkeypatch,
+):
+    """Removing them then would leave a group holding passwords without any owner: the admin decides again."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    revoke = one_time_link_revocation_gateway.revoke_all_for_user
+
+    def left_meanwhile(principal_id):
+        group_member_repository.remove_member(team_id, carol)
+        return revoke(principal_id)
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_all_for_user", left_meanwhile)
+
+    with pytest.raises(CannotDeleteSoleOwnerOfUsedGroupsException) as refused:
+        use_case.execute(
+            DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+        )
+
+    assert refused.value.group_names == ("Payroll",)
+    assert user_repository.get_by_id(user_id) is not None
+    assert group_member_repository.is_owner(team_id, user_id)
