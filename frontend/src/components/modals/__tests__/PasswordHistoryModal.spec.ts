@@ -188,11 +188,21 @@ describe('PasswordHistoryModal', () => {
 
     const text = wrapper.text()
     expect(text).toContain(t('common.eventTypes.OneTimeLinkCreatedEvent'))
-    // The actor column names the issuer, so the row has to say the reader was
-    // anonymous or it reads as if that user opened it themselves.
-    expect(text).toContain(t('common.passwordEvents.oneTimeLinkReadAnon'))
+    expect(text).toContain(t('common.eventTypes.OneTimeLinkReadEvent'))
     expect(text).not.toContain('linkId')
     expect(text).not.toContain('{"')
+
+    // The read is filed under the issuer, who did not open it: the actor column
+    // says an anonymous recipient did, and the issuer moves to the details.
+    const rowOf = (eventType: string) =>
+      wrapper.findAll('tr').find((row) => row.text().includes(t(`common.eventTypes.${eventType}`)))!
+    const readRow = rowOf('OneTimeLinkReadEvent')
+    expect(readRow.find('[data-testid="event-actor"]').text()).toBe(t('common.anonymousRecipient'))
+    expect(readRow.text()).toContain(
+      t('common.passwordEvents.oneTimeLinkReadIssuedBy', { issuer: 'alice@example.com' }),
+    )
+    const createdRow = rowOf('OneTimeLinkCreatedEvent')
+    expect(createdRow.find('[data-testid="event-actor"]').text()).toBe('alice@example.com')
   })
 
   it('shows the deadline of a time-limited share in the history', async () => {

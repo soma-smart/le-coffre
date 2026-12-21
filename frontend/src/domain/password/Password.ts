@@ -113,6 +113,14 @@ export function eventSeverity(eventType: string): PasswordEventSeverity {
 }
 
 /**
+ * Whether the event was performed by someone with no account. A one-time link
+ * read is filed under the link's issuer, who did not open it themselves.
+ */
+export function isReadByAnonymousRecipient(eventType: string): boolean {
+  return eventType === 'OneTimeLinkReadEvent'
+}
+
+/**
  * Lifecycle of a share's deadline. `permanent` is not the same as `active`: a
  * share with no deadline needs no badge at all, while one that is merely still
  * alive is worth showing a countdown for.

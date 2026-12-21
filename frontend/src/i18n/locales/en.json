@@ -15,6 +15,7 @@
     "save": "Save",
     "refresh": "Refresh",
     "unknownUser": "Unknown user",
+    "anonymousRecipient": "Anonymous recipient",
     "serviceAccount": "Service account",
     "serviceAccountActor": "Service account: {name}",
     "unknownGroup": "unknown group",
@@ -89,7 +90,7 @@
       "accessed": "Password accessed",
       "deleted": "Password deleted",
       "oneTimeLinkCreatedExpires": "One-time link created, expires",
-      "oneTimeLinkReadAnon": "One-time link opened by an anonymous recipient",
+      "oneTimeLinkReadIssuedBy": "Link issued by {issuer}",
       "oneTimeLinkReadAnonByIssuer": "One-time link issued by this user was opened by an anonymous recipient"
     },
     "durations": {
