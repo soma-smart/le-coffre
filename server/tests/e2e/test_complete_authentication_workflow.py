@@ -728,6 +728,8 @@ async def test_complete_authentication_workflow(
     assert cli_code
     print("✅ Authorization code captured on the loopback listener")
 
+    login_cookies = dict(cli_client.cookies)
+
     print("\n🚫 Step 8.2: The redirect_uri override is refused before anything else...")
     override_response = cli_client.get(
         "/api/auth/sso/callback?" + urlencode({"code": cli_code, "state": cli_state, "redirect_uri": cli_redirect_uri})
@@ -738,7 +740,16 @@ async def test_complete_authentication_workflow(
     assert override_response.cookies.get("refresh_token") is None
     print("✅ Override refused (400) and the client is pointed at the device flow")
 
-    print("\n🚫 Step 8.3: Without the override, the loopback code cannot be redeemed either...")
+    print("\n🚫 Step 8.3: The refusal revoked the login cookies...")
+    assert not cli_client.cookies.get("sso_state")
+    revoked_response = cli_client.get("/api/auth/sso/callback?" + urlencode({"code": cli_code, "state": cli_state}))
+    assert revoked_response.status_code == 400
+    assert revoked_response.json()["detail"] == "Invalid SSO state"
+    print("✅ The state no longer matches any cookie")
+
+    print("\n🚫 Step 8.4: Even with its cookies back, the loopback code cannot be redeemed...")
+    for name, value in login_cookies.items():
+        cli_client.cookies.set(name, value)
     no_override_response = cli_client.get("/api/auth/sso/callback?" + urlencode({"code": cli_code, "state": cli_state}))
     assert no_override_response.status_code == 400
     assert no_override_response.json()["detail"] == "SSO authentication failed"
@@ -748,7 +759,7 @@ async def test_complete_authentication_workflow(
 
     # The state is still bound to the caller's cookie jar: a client that splits
     # its jar between the two calls is rejected before the code is exchanged.
-    print("\n🚫 Step 8.4: A split cookie jar is rejected on the state check...")
+    print("\n🚫 Step 8.5: A split cookie jar is rejected on the state check...")
     jar_a = client_factory()
     stateless_url_response = jar_a.get("/api/auth/sso/url")
     assert stateless_url_response.status_code == 200

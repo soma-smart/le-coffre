@@ -4,7 +4,10 @@ import ExtensionConnectPage from '@/pages/ExtensionConnectPage.vue'
 import { CONTAINER_KEY } from '@/plugins/container'
 import { createTestContext } from '@/test/componentTestHelpers'
 import { InMemoryExtensionGateway } from '@/infrastructure/in_memory/InMemoryExtensionGateway'
-import { ExtensionSessionLostError } from '@/domain/extension/errors'
+import {
+  ExtensionSessionLostError,
+  PairingFromAnotherAddressError,
+} from '@/domain/extension/errors'
 
 const USER_CODE = 'K7QM-3XR9'
 const NOW = new Date('2026-08-27T12:00:00Z')
@@ -25,7 +28,9 @@ function seededGateway(overrides = {}) {
     expiresAt: new Date(NOW.getTime() + 300_000),
     secondsLeft: 300,
     accessLifetimeSeconds: 30 * 86400,
+    otherAddressAccessLifetimeSeconds: 86400,
     createdFromIp: '203.0.113.5',
+    fromViewerAddress: true,
     isResolved: false,
     ...overrides,
   })
@@ -180,6 +185,7 @@ describe('ExtensionConnectPage', () => {
       await flushPromises()
 
       expect(gateway.approved).toEqual([USER_CODE])
+      expect(gateway.otherAddressConfirmations).toEqual([false])
       expect(wrapper.text()).toContain('Extension connected')
     })
 
@@ -254,6 +260,71 @@ describe('ExtensionConnectPage', () => {
       expect(wrapper.find('[data-testid="pairing-countdown"]').text()).toContain('has expired')
       expect(wrapper.find('[data-testid="approve-button"]').attributes('disabled')).toBeDefined()
       expect(wrapper.find('[data-testid="deny-button"]').attributes('disabled')).toBeDefined()
+    })
+  })
+
+  describe('a request from another address', () => {
+    const elsewhere = { fromViewerAddress: false, accessLifetimeSeconds: 86400 }
+
+    it('should say a request comes from the viewer address, with nothing to confirm', async () => {
+      const wrapper = await mountAtDecision()
+
+      expect(wrapper.find('[data-testid="same-address"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="other-address-warning"]').exists()).toBe(false)
+    })
+
+    it('should warn with the address and its one-day access', async () => {
+      const wrapper = await mountAtDecision(seededGateway(elsewhere))
+
+      const warning = wrapper.find('[data-testid="other-address-warning"]').text()
+      expect(warning).toContain('203.0.113.5')
+      expect(warning).toContain('last a day')
+      expect(wrapper.text()).toContain('Access lasts 1 day')
+    })
+
+    it('should not approve until the user confirms they started it', async () => {
+      const gateway = seededGateway(elsewhere)
+      const wrapper = await mountAtDecision(gateway)
+
+      expect(wrapper.find('[data-testid="approve-button"]').attributes('disabled')).toBeDefined()
+
+      // The testid lands on the Checkbox root; its input is the control.
+      await wrapper.find('[data-testid="other-address-confirm"] input').setValue(true)
+      await wrapper.find('[data-testid="approve-button"]').trigger('click')
+      await flushPromises()
+
+      expect(gateway.approved).toEqual([USER_CODE])
+      expect(gateway.otherAddressConfirmations).toEqual([true])
+    })
+
+    it('should reload the request when the server finds another address on approval', async () => {
+      // The viewer's address changed since the page loaded the request.
+      const gateway = seededGateway()
+      const wrapper = await mountAtDecision(gateway)
+      gateway.seedPairing({ ...(await gateway.getPairing(USER_CODE)), ...elsewhere })
+      gateway.failWith(new PairingFromAnotherAddressError())
+
+      await wrapper.find('[data-testid="approve-button"]').trigger('click')
+      await flushPromises()
+
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn' }))
+      expect(wrapper.find('[data-testid="other-address-warning"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="approve-button"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('should keep asking for the confirmation after a refusal, whatever the reload says', async () => {
+      // The reload may fail, or leave the server by another address than the approval did.
+      const gateway = seededGateway()
+      const wrapper = await mountAtDecision(gateway)
+      gateway.failWith(new PairingFromAnotherAddressError())
+
+      await wrapper.find('[data-testid="approve-button"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="other-address-warning"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="same-address"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Access lasts 1 day')
+      expect(wrapper.find('[data-testid="approve-button"]').attributes('disabled')).toBeDefined()
     })
   })
 })

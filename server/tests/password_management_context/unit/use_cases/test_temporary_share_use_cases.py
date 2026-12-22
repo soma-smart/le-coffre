@@ -468,7 +468,9 @@ def test_owner_still_sees_an_expired_share_in_the_access_list(
     share_use_case.execute(ShareResourceCommand(OWNER_ID, RECIPIENT_GROUP_ID, password.id, IN_ONE_HOUR))
     time_gateway.set_current_time(IN_ONE_HOUR)
 
-    response = list_access_use_case.execute(ListAccessCommand(OWNER_ID, password.id))
+    response = list_access_use_case.execute(
+        ListAccessCommand(AuthenticatedUser(user_id=OWNER_ID, roles=[]), password.id)
+    )
 
     expired = next(g for g in response.group_accesses if g.group_id == RECIPIENT_GROUP_ID)
     assert expired.expires_at == IN_ONE_HOUR
@@ -484,7 +486,7 @@ def test_recipient_loses_the_access_list_once_their_share_lapses(
     time_gateway.set_current_time(IN_ONE_HOUR)
 
     with pytest.raises(PasswordAccessDeniedError):
-        list_access_use_case.execute(ListAccessCommand(RECIPIENT_ID, password.id))
+        list_access_use_case.execute(ListAccessCommand(AuthenticatedUser(user_id=RECIPIENT_ID, roles=[]), password.id))
 
 
 def test_should_purge_shares_expired_beyond_the_retention_window(
@@ -496,7 +498,9 @@ def test_should_purge_shares_expired_beyond_the_retention_window(
     share_use_case.execute(ShareResourceCommand(OWNER_ID, RECIPIENT_GROUP_ID, password.id, IN_ONE_HOUR))
     time_gateway.set_current_time(IN_ONE_HOUR + timedelta(days=8))
 
-    response = list_access_use_case.execute(ListAccessCommand(OWNER_ID, password.id))
+    response = list_access_use_case.execute(
+        ListAccessCommand(AuthenticatedUser(user_id=OWNER_ID, roles=[]), password.id)
+    )
 
     assert all(g.group_id != RECIPIENT_GROUP_ID for g in response.group_accesses)
 
@@ -510,7 +514,9 @@ def test_should_keep_a_recently_expired_share_within_the_retention_window(
     share_use_case.execute(ShareResourceCommand(OWNER_ID, RECIPIENT_GROUP_ID, password.id, IN_ONE_HOUR))
     time_gateway.set_current_time(IN_ONE_HOUR + timedelta(days=1))
 
-    response = list_access_use_case.execute(ListAccessCommand(OWNER_ID, password.id))
+    response = list_access_use_case.execute(
+        ListAccessCommand(AuthenticatedUser(user_id=OWNER_ID, roles=[]), password.id)
+    )
 
     assert any(g.group_id == RECIPIENT_GROUP_ID for g in response.group_accesses)
 

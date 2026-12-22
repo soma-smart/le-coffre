@@ -35,6 +35,23 @@ export interface SearchUser {
 
 export const ADMIN_ROLE = 'admin'
 
+/** A group the user is the only owner of, still holding passwords: deleting the user needs a decision for it. */
+export interface OrphanedGroup {
+  id: string
+  name: string
+  ownedPasswordCount: number
+  sharedPasswordCount: number
+}
+
+export interface UserDeletionPreview {
+  personalPasswordCount: number
+  groups: OrphanedGroup[]
+}
+
+export type OrphanedGroupDecision =
+  | { groupId: string; action: 'hand_over'; newOwnerId: string }
+  | { groupId: string; action: 'delete' }
+
 /**
  * One password-audit event from the actor (user) perspective.
  * Returned by the admin user-history endpoint.

@@ -1,11 +1,9 @@
 from .check_access_command import CheckAccessCommand
 from .consume_one_time_link_command import ConsumeOneTimeLinkCommand
+from .count_group_passwords_command import CountGroupPasswordsCommand
 from .create_one_time_link_command import CreateOneTimeLinkCommand
 from .create_password_command import CreatePasswordCommand
 from .delete_password_command import DeletePasswordCommand
-from .delete_passwords_for_deleted_user_command import (
-    DeletePasswordsForDeletedUserCommand,
-)
 from .get_password_command import DEFAULT_PASSWORD_FIELDS, GetPasswordCommand
 from .get_password_statistic_for_admin_command import GetPasswordStatisticForAdminCommand
 from .is_group_used_command import IsGroupUsedCommand
@@ -21,6 +19,7 @@ from .one_time_link_audit_commands import (
     RevokeOneTimeLinkForAdminCommand,
     RevokeUnreadableOneTimeLinksForCreatorCommand,
 )
+from .purge_group_passwords_command import PurgeGroupPasswordsCommand
 from .revoke_one_time_link_command import RevokeOneTimeLinkCommand
 from .share_resource_command import ShareResourceCommand
 from .unshare_resource_command import UnshareResourceCommand
@@ -28,12 +27,12 @@ from .update_password_command import UpdatePasswordCommand
 from .update_share_expiration_command import UpdateShareExpirationCommand
 
 __all__ = [
+    "CountGroupPasswordsCommand",
     "CreatePasswordCommand",
     "UpdatePasswordCommand",
     "GetPasswordCommand",
     "DEFAULT_PASSWORD_FIELDS",
     "DeletePasswordCommand",
-    "DeletePasswordsForDeletedUserCommand",
     "ListPasswordsCommand",
     "ListPasswordEventsCommand",
     "ListPasswordEventsByActorCommand",
@@ -43,6 +42,7 @@ __all__ = [
     "CheckAccessCommand",
     "ListAccessCommand",
     "IsGroupUsedCommand",
+    "PurgeGroupPasswordsCommand",
     "GetPasswordStatisticForAdminCommand",
     "CreateOneTimeLinkCommand",
     "ConsumeOneTimeLinkCommand",

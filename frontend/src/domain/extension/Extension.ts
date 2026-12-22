@@ -35,11 +35,19 @@ export interface ExtensionPairingDetails {
   secondsLeft: number
   /** How long the credential itself would last, which is what is consented to. */
   accessLifetimeSeconds: number
+  /** How long it lasts once approved with the other-address confirmation, wherever from. */
+  otherAddressAccessLifetimeSeconds: number
   /**
    * The address the pairing was requested from. A foreign one is what gives
    * away a remote attacker who started it.
    */
   createdFromIp: string | null
+  /**
+   * Whether the request comes from the address this page is viewed from. When
+   * it does not, approving needs the user to confirm they started it on
+   * another machine, and `accessLifetimeSeconds` is shortened.
+   */
+  fromViewerAddress: boolean
   /** Already approved or denied. The page must not offer to decide again. */
   isResolved: boolean
 }

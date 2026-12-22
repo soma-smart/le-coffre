@@ -11,7 +11,8 @@ export interface ExtensionGateway {
   /** Load a pairing so the user can decide on it. */
   getPairing(userCode: string): Promise<ExtensionPairingDetails>
 
-  approvePairing(userCode: string): Promise<void>
+  /** `confirmOtherAddress`: the user started a request from another address themselves. */
+  approvePairing(userCode: string, confirmOtherAddress: boolean): Promise<void>
 
   denyPairing(userCode: string): Promise<void>
 

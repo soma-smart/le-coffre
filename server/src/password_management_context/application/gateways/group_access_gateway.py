@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from typing import Protocol
 from uuid import UUID
 
@@ -11,6 +12,10 @@ class GroupAccessGateway(Protocol):
 
     def is_principal_member_of_group(self, principal_id: UUID, group_id: UUID) -> bool:
         """Verify if a principal is a member of a specific group"""
+        ...
+
+    def groups_among(self, principal_id: UUID, group_ids: Collection[UUID]) -> set[UUID]:
+        """The groups among these that a principal owns or belongs to, whatever their number in a few queries"""
         ...
 
     def group_exists(self, group_id: UUID) -> bool:

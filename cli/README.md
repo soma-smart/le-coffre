@@ -44,7 +44,7 @@ work. That is intended.
 |---|---|
 | Rights | Read-only. Never admin, whatever the user's role. Any `POST`, `PUT`, `PATCH` or `DELETE` carrying a bearer is refused with 403 before routing. |
 | Routes | `GET /api/extension/session`, `GET /api/extension/groups`, `GET /api/passwords/list`, `GET /api/passwords/{id}`. Everything else answers 401. |
-| Lifetime | 30 days absolute (`EXTENSION_TOKEN_LIFETIME_DAYS`), no refresh. |
+| Lifetime | 30 days absolute (`EXTENSION_TOKEN_LIFETIME_DAYS`), no refresh. One day at most once the approver confirms a request from another address than theirs, as a script on a remote server is. Behind a proxy that does not forward the client address, every request counts as from another address. |
 | Inactivity | Stops working after 14 days unused (`EXTENSION_TOKEN_INACTIVITY_DAYS`). |
 | Cap | 5 active tokens per user, shared with browser extensions. |
 | Revocation | From the web app's profile page (one device or all), by an admin, by changing the account password, by deleting the account, or by expiry. |

@@ -14,6 +14,7 @@ class ExtensionPairingApprovedEvent(DomainEvent):
         pairing_id: UUID,
         device_name: str,
         created_from_ip: str | None = None,
+        approved_from_ip: str | None = None,
         event_id: UUID | None = None,
         occurred_on: datetime | None = None,
     ):
@@ -26,3 +27,4 @@ class ExtensionPairingApprovedEvent(DomainEvent):
         self.pairing_id = pairing_id
         self.device_name = device_name
         self.created_from_ip = created_from_ip
+        self.approved_from_ip = approved_from_ip

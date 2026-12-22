@@ -3,6 +3,8 @@ from .fake_auth_session_repository import FakeAuthSessionRepository
 from .fake_extension_pairing_repository import FakeExtensionPairingRepository
 from .fake_group_event_repository import FakeGroupEventRepository
 from .fake_group_member_repository import FakeGroupMemberRepository
+from .fake_group_password_count_gateway import FakeGroupPasswordCountGateway
+from .fake_group_passwords_purge_gateway import FakeGroupPasswordsPurgeGateway
 from .fake_group_repository import FakeGroupRepository
 from .fake_group_usage_gateway import FakeGroupUsageGateway
 from .fake_login_lockout_gateway import FakeLoginLockoutGateway
@@ -37,6 +39,8 @@ __all__ = [
     "FakeSSOCredentialRecordRepository",
     "FakeSsoEncryptionGateway",
     "FakeGroupUsageGateway",
+    "FakeGroupPasswordCountGateway",
+    "FakeGroupPasswordsPurgeGateway",
     "FakeOneTimeLinkRevocationGateway",
     "FakeLoginLockoutGateway",
     "FakeUserRepository",

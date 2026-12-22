@@ -38,6 +38,7 @@ from identity_access_management_context.domain.exceptions import (
     ExtensionPairingApprovalWithdrawnError,
     ExtensionPairingDeniedError,
     ExtensionPairingExpiredError,
+    ExtensionPairingFromAnotherAddressError,
     ExtensionPairingNotFoundError,
     InvalidPkceVerifierError,
     TooManyActiveExtensionTokensError,
@@ -51,6 +52,8 @@ PAIRING_LIFETIME = 300
 TOKEN_LIFETIME = 30 * 86400
 TOKEN_INACTIVITY = 14 * 86400
 POLL_INTERVAL = 5
+PAIRING_IP = "203.0.113.5"
+OTHER_IP = "198.51.100.7"
 
 
 @pytest.fixture
@@ -147,7 +150,8 @@ def _start(start_use_case, verifier: PkceVerifier, device_name="Chrome on macOS"
             code_challenge=verifier.challenge().value,
             code_challenge_method="S256",
             device_name=device_name,
-            created_from_ip="203.0.113.5",
+            created_from_ip=PAIRING_IP,
+            created_from_comparable_ip=PAIRING_IP,
         )
     )
 
@@ -228,7 +232,9 @@ class TestApprovalPage:
     ):
         started = _start(start_use_case, PkceVerifier.generate())
 
-        details = get_use_case.execute(GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+        details = get_use_case.execute(
+            GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user, viewer_ip=PAIRING_IP)
+        )
 
         assert details.user_code == started.user_code
         assert details.device_name == "Chrome on macOS"
@@ -248,7 +254,9 @@ class TestApprovalPage:
         started = _start(start_use_case, PkceVerifier.generate())
         time_provider.set_current_time(NOW + timedelta(seconds=100))
 
-        result = get_use_case.execute(GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+        result = get_use_case.execute(
+            GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user, viewer_ip=PAIRING_IP)
+        )
 
         assert result.seconds_left == PAIRING_LIFETIME - 100
 
@@ -260,17 +268,23 @@ class TestApprovalPage:
         time_provider.set_current_time(NOW + timedelta(seconds=PAIRING_LIFETIME + 1))
 
         with pytest.raises(ExtensionPairingNotFoundError):
-            get_use_case.execute(GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+            get_use_case.execute(
+                GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user, viewer_ip=PAIRING_IP)
+            )
 
     def test_should_report_missing_when_the_code_is_malformed(self, get_use_case, user):
         # Same outcome as a code that simply does not exist, so well-formedness
         # cannot be used as a probe.
         with pytest.raises(ExtensionPairingNotFoundError):
-            get_use_case.execute(GetExtensionPairingCommand(user_code="not-a-code", requesting_user=user))
+            get_use_case.execute(
+                GetExtensionPairingCommand(user_code="not-a-code", requesting_user=user, viewer_ip=PAIRING_IP)
+            )
 
     def test_should_report_missing_when_the_code_is_unknown(self, get_use_case, user):
         with pytest.raises(ExtensionPairingNotFoundError):
-            get_use_case.execute(GetExtensionPairingCommand(user_code="ABCD-EFGH", requesting_user=user))
+            get_use_case.execute(
+                GetExtensionPairingCommand(user_code="ABCD-EFGH", requesting_user=user, viewer_ip=PAIRING_IP)
+            )
 
 
 class TestApprove:
@@ -279,7 +293,11 @@ class TestApprove:
     ):
         started = _start(start_use_case, PkceVerifier.generate())
 
-        approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+        approve_use_case.execute(
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+            )
+        )
 
         stored = next(iter(extension_pairing_repository.pairings.values()))
         assert stored.approved_by_user_id == user.user_id
@@ -292,7 +310,11 @@ class TestApprove:
         # to wait anywhere for the extension to collect it.
         started = _start(start_use_case, PkceVerifier.generate())
 
-        approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+        approve_use_case.execute(
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+            )
+        )
 
         assert token_credential_record_repository.credential_records == []
 
@@ -302,7 +324,9 @@ class TestApprove:
         started = _start(start_use_case, PkceVerifier.generate())
 
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=f"  {started.user_code.lower()}  ", requesting_user=user)
+            ApproveExtensionPairingCommand(
+                user_code=f"  {started.user_code.lower()}  ", requesting_user=user, approved_from_ip=PAIRING_IP
+            )
         )
 
         stored = next(iter(extension_pairing_repository.pairings.values()))
@@ -310,7 +334,9 @@ class TestApprove:
 
     def test_should_refuse_when_approving_twice(self, start_use_case, approve_use_case, user):
         started = _start(start_use_case, PkceVerifier.generate())
-        command = ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user)
+        command = ApproveExtensionPairingCommand(
+            user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+        )
         approve_use_case.execute(command)
 
         with pytest.raises(ExtensionPairingAlreadyResolvedError):
@@ -324,7 +350,11 @@ class TestApprove:
         time_provider.set_current_time(NOW + timedelta(seconds=PAIRING_LIFETIME + 1))
 
         with pytest.raises(ExtensionPairingExpiredError):
-            approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+            approve_use_case.execute(
+                ApproveExtensionPairingCommand(
+                    user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+                )
+            )
 
     def test_should_refuse_when_the_user_is_at_the_device_cap(
         self, start_use_case, approve_use_case, token_credential_record_repository, user
@@ -338,7 +368,11 @@ class TestApprove:
         started = _start(start_use_case, PkceVerifier.generate())
 
         with pytest.raises(TooManyActiveExtensionTokensError):
-            approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+            approve_use_case.execute(
+                ApproveExtensionPairingCommand(
+                    user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+                )
+            )
 
 
 class TestResolutionAudit:
@@ -347,7 +381,11 @@ class TestResolutionAudit:
     ):
         started = _start(start_use_case, PkceVerifier.generate())
 
-        approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+        approve_use_case.execute(
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+            )
+        )
 
         (entry,) = admin_event_repository.events
         assert entry["event_type"] == "ExtensionPairingApprovedEvent"
@@ -374,7 +412,11 @@ class TestResolutionAudit:
         extension_pairing_repository.deny(pairing_id, NOW)
 
         with pytest.raises(ExtensionPairingAlreadyResolvedError):
-            approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+            approve_use_case.execute(
+                ApproveExtensionPairingCommand(
+                    user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+                )
+            )
 
         assert admin_event_repository.events == []
 
@@ -384,7 +426,11 @@ class TestResolutionAudit:
         started = _start(start_use_case, PkceVerifier.generate())
         admin_event_repository.raise_on_append = True
 
-        approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+        approve_use_case.execute(
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+            )
+        )
 
         stored = next(iter(extension_pairing_repository.pairings.values()))
         assert stored.approved_by_user_id == user.user_id
@@ -417,7 +463,11 @@ class TestResolutionRaces:
         extension_pairing_repository.get_by_user_code = read_then_deny
 
         with pytest.raises(ExtensionPairingAlreadyResolvedError):
-            approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+            approve_use_case.execute(
+                ApproveExtensionPairingCommand(
+                    user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+                )
+            )
 
         stored = extension_pairing_repository.pairings[pairing_id]
         assert stored.denied_at == NOW
@@ -459,7 +509,11 @@ class TestDeny:
         self, start_use_case, approve_use_case, deny_use_case, user
     ):
         started = _start(start_use_case, PkceVerifier.generate())
-        approve_use_case.execute(ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
+        approve_use_case.execute(
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=user, approved_from_ip=PAIRING_IP
+            )
+        )
 
         with pytest.raises(ExtensionPairingAlreadyResolvedError):
             deny_use_case.execute(DenyExtensionPairingCommand(user_code=started.user_code, requesting_user=user))
@@ -472,7 +526,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         result = exchange_use_case.execute(
@@ -491,7 +547,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         result = exchange_use_case.execute(
@@ -511,7 +569,9 @@ class TestExchange:
         # screen, or out of the URL fragment, from redeeming the pairing.
         started = _start(start_use_case, PkceVerifier.generate())
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         with pytest.raises(InvalidPkceVerifierError):
@@ -537,7 +597,9 @@ class TestExchange:
         # to probe which pairings exist.
         started = _start(start_use_case, PkceVerifier.generate())
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         with pytest.raises(ExtensionPairingNotFoundError):
@@ -550,7 +612,9 @@ class TestExchange:
     ):
         started = _start(start_use_case, PkceVerifier.generate())
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         with pytest.raises(InvalidPkceVerifierError):
@@ -595,7 +659,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         time_provider.set_current_time(NOW + timedelta(seconds=PAIRING_LIFETIME + 1))
@@ -613,7 +679,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
         command = ExchangeExtensionPairingCommand(user_code=started.user_code, code_verifier=verifier.value)
 
@@ -636,7 +704,9 @@ class TestExchange:
             verifier = PkceVerifier.generate()
             started = _start(start_use_case, verifier)
             approve_use_case.execute(
-                ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+                ApproveExtensionPairingCommand(
+                    user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+                )
             )
             approved.append((started.user_code, verifier))
 
@@ -662,14 +732,18 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         for _ in range(MAX_ACTIVE_TOKENS_PER_USER):
             filler = PkceVerifier.generate()
             filler_started = _start(start_use_case, filler)
             approve_use_case.execute(
-                ApproveExtensionPairingCommand(user_code=filler_started.user_code, requesting_user=registered_user)
+                ApproveExtensionPairingCommand(
+                    user_code=filler_started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+                )
             )
             exchange_use_case.execute(
                 ExchangeExtensionPairingCommand(user_code=filler_started.user_code, code_verifier=filler.value)
@@ -693,7 +767,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
         user_repository.delete(registered_user.user_id)
 
@@ -712,7 +788,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
         account = user_repository.get_by_id(registered_user.user_id)
         account.session_invalid_before = NOW + timedelta(seconds=1)
@@ -735,7 +813,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         result = exchange_use_case.execute(
@@ -756,7 +836,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
         admin_event_repository.raise_on_append = True
 
@@ -773,7 +855,9 @@ class TestExchange:
         verifier = PkceVerifier.generate()
         started = _start(start_use_case, verifier)
         approve_use_case.execute(
-            ApproveExtensionPairingCommand(user_code=started.user_code, requesting_user=registered_user)
+            ApproveExtensionPairingCommand(
+                user_code=started.user_code, requesting_user=registered_user, approved_from_ip=PAIRING_IP
+            )
         )
 
         exchange_use_case.execute(
@@ -781,3 +865,150 @@ class TestExchange:
         )
 
         assert any(event["event_type"] == "ExtensionPairedEvent" for event in admin_event_repository.events)
+
+
+DAY = 86400
+
+
+def _approve(approve_use_case, started, user, approved_from_ip=OTHER_IP, confirmed=True):
+    approve_use_case.execute(
+        ApproveExtensionPairingCommand(
+            user_code=started.user_code,
+            requesting_user=user,
+            approved_from_ip=approved_from_ip,
+            other_address_confirmed=confirmed,
+        )
+    )
+
+
+class TestApprovalFromAnotherAddress:
+    def test_a_request_whose_address_cannot_be_compared_keeps_it_for_the_audit(
+        self, start_use_case, get_use_case, approve_use_case, admin_event_repository, user
+    ):
+        started = start_use_case.execute(
+            StartExtensionPairingCommand(
+                code_challenge=PkceVerifier.generate().challenge().value,
+                code_challenge_method="S256",
+                device_name="Chrome on macOS",
+                created_from_ip=PAIRING_IP,
+                created_from_comparable_ip=None,
+            )
+        )
+
+        details = get_use_case.execute(
+            GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user, viewer_ip=PAIRING_IP)
+        )
+        _approve(approve_use_case, started, user, approved_from_ip=PAIRING_IP)
+
+        assert (details.created_from_ip, details.from_viewer_address) == (None, False)
+        (entry,) = admin_event_repository.events
+        assert entry["event_data"]["created_from_ip"] == PAIRING_IP
+
+    def test_the_approval_page_tells_a_request_from_another_address_and_its_short_access(
+        self, start_use_case, get_use_case, user
+    ):
+        started = _start(start_use_case, PkceVerifier.generate())
+
+        details = get_use_case.execute(
+            GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user, viewer_ip=OTHER_IP)
+        )
+
+        assert details.from_viewer_address is False
+        assert details.access_lifetime_seconds == DAY
+
+    def test_the_approval_page_tells_a_request_from_the_viewer_s_address(self, start_use_case, get_use_case, user):
+        started = _start(start_use_case, PkceVerifier.generate())
+
+        details = get_use_case.execute(
+            GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user, viewer_ip=PAIRING_IP)
+        )
+
+        assert details.from_viewer_address is True
+        assert details.access_lifetime_seconds == TOKEN_LIFETIME
+        assert details.other_address_access_lifetime_seconds == DAY
+
+    @pytest.mark.parametrize("approved_from_ip", [OTHER_IP, None], ids=["another address", "unknown address"])
+    def test_an_approval_from_another_address_needs_a_confirmation(
+        self, start_use_case, approve_use_case, extension_pairing_repository, user, approved_from_ip
+    ):
+        started = _start(start_use_case, PkceVerifier.generate())
+
+        with pytest.raises(ExtensionPairingFromAnotherAddressError):
+            _approve(approve_use_case, started, user, approved_from_ip=approved_from_ip, confirmed=False)
+
+        stored = next(iter(extension_pairing_repository.pairings.values()))
+        assert stored.approved_at is None
+
+    def test_a_confirmed_approval_from_another_address_is_recorded_with_that_address(
+        self, start_use_case, approve_use_case, extension_pairing_repository, admin_event_repository, user
+    ):
+        started = _start(start_use_case, PkceVerifier.generate())
+
+        _approve(approve_use_case, started, user)
+
+        stored = next(iter(extension_pairing_repository.pairings.values()))
+        assert (stored.approved_by_user_id, stored.approved_from_ip) == (user.user_id, OTHER_IP)
+        (entry,) = admin_event_repository.events
+        assert entry["event_data"]["approved_from_ip"] == OTHER_IP
+        assert entry["event_data"]["from_another_address"] is True
+        assert entry["event_data"]["other_address_confirmed"] is True
+
+    def test_a_token_approved_from_another_address_lasts_a_day(
+        self, start_use_case, approve_use_case, exchange_use_case, registered_user
+    ):
+        verifier = PkceVerifier.generate()
+        started = _start(start_use_case, verifier)
+        _approve(approve_use_case, started, registered_user)
+
+        result = exchange_use_case.execute(
+            ExchangeExtensionPairingCommand(user_code=started.user_code, code_verifier=verifier.value)
+        )
+
+        assert result.expires_at == NOW + timedelta(seconds=DAY)
+
+    def test_a_confirmed_approval_lasts_a_day_even_from_the_request_s_address(
+        self, start_use_case, approve_use_case, exchange_use_case, registered_user
+    ):
+        """The confirmation is what the page showed a day of access for: the address may have changed since."""
+        verifier = PkceVerifier.generate()
+        started = _start(start_use_case, verifier)
+        _approve(approve_use_case, started, registered_user, approved_from_ip=PAIRING_IP)
+
+        result = exchange_use_case.execute(
+            ExchangeExtensionPairingCommand(user_code=started.user_code, code_verifier=verifier.value)
+        )
+
+        assert result.expires_at == NOW + timedelta(seconds=DAY)
+
+    def test_a_configured_lifetime_shorter_than_a_day_still_applies(
+        self,
+        start_use_case,
+        approve_use_case,
+        extension_pairing_repository,
+        token_credential_record_repository,
+        user_repository,
+        event_publisher,
+        admin_event_repository,
+        time_provider,
+        registered_user,
+    ):
+        exchange = ExchangeExtensionPairingUseCase(
+            extension_pairing_repository=extension_pairing_repository,
+            token_credential_record_repository=token_credential_record_repository,
+            user_repository=user_repository,
+            event_publisher=event_publisher,
+            admin_event_repository=admin_event_repository,
+            time_provider=time_provider,
+            token_lifetime_seconds=3600,
+            token_inactivity_seconds=TOKEN_INACTIVITY,
+            poll_interval_seconds=POLL_INTERVAL,
+        )
+        verifier = PkceVerifier.generate()
+        started = _start(start_use_case, verifier)
+        _approve(approve_use_case, started, registered_user)
+
+        result = exchange.execute(
+            ExchangeExtensionPairingCommand(user_code=started.user_code, code_verifier=verifier.value)
+        )
+
+        assert result.expires_at == NOW + timedelta(seconds=3600)

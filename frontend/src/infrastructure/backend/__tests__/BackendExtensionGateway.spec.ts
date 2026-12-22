@@ -4,6 +4,7 @@ import {
   ExtensionPairingUnavailableError,
   ExtensionServerError,
   ExtensionSessionLostError,
+  PairingFromAnotherAddressError,
   TooManyConnectedExtensionsError,
 } from '@/domain/extension/errors'
 
@@ -18,6 +19,12 @@ vi.mock('@/client/sdk.gen', () => ({
   revokeAllExtensionTokensExtensionTokensDelete: vi.fn(),
   revokeExtensionTokenExtensionTokensTokenIdDelete: vi.fn(),
 }))
+
+function decide(gateway: BackendExtensionGateway, method: 'approvePairing' | 'denyPairing') {
+  return method === 'approvePairing'
+    ? gateway.approvePairing('K7QM-3XR9', false)
+    : gateway.denyPairing('K7QM-3XR9')
+}
 
 function failure(status: number, detail?: string) {
   return { error: detail ? { detail } : {}, response: { status } }
@@ -34,7 +41,7 @@ describe('BackendExtensionGateway decision errors', () => {
   it('should map 409 on approve to the device cap', async () => {
     approve.mockResolvedValue(failure(409, 'Too many connected extensions'))
 
-    await expect(gateway.approvePairing('K7QM-3XR9')).rejects.toBeInstanceOf(
+    await expect(gateway.approvePairing('K7QM-3XR9', false)).rejects.toBeInstanceOf(
       TooManyConnectedExtensionsError,
     )
   })
@@ -50,7 +57,7 @@ describe('BackendExtensionGateway decision errors', () => {
       // CSRF token, and starting over does not restore it; a reload does.
       call.mockResolvedValue(failure(403, 'CSRF token missing'))
 
-      const error = await gateway[method]('K7QM-3XR9').catch((caught) => caught)
+      const error = await decide(gateway, method).catch((caught) => caught)
 
       expect(error).toBeInstanceOf(ExtensionSessionLostError)
       expect(error.message).toContain('Reload the page')
@@ -64,7 +71,7 @@ describe('BackendExtensionGateway decision errors', () => {
   ] as const)('should map a %s %i to "try again"', async (method, call, status) => {
     call.mockResolvedValue(failure(status, 'Internal Server Error'))
 
-    const error = await gateway[method]('K7QM-3XR9').catch((caught) => caught)
+    const error = await decide(gateway, method).catch((caught) => caught)
 
     expect(error).toBeInstanceOf(ExtensionServerError)
     expect(error.message).toContain('try again')
@@ -73,7 +80,7 @@ describe('BackendExtensionGateway decision errors', () => {
   it.each([400, 404])('should keep the deliberately vague wording for a %i', async (status) => {
     approve.mockResolvedValue(failure(status, 'This pairing request is invalid or has expired'))
 
-    await expect(gateway.approvePairing('K7QM-3XR9')).rejects.toBeInstanceOf(
+    await expect(gateway.approvePairing('K7QM-3XR9', false)).rejects.toBeInstanceOf(
       ExtensionPairingUnavailableError,
     )
   })
@@ -81,14 +88,32 @@ describe('BackendExtensionGateway decision errors', () => {
   it('should treat a failure with no status as unavailable rather than crash', async () => {
     approve.mockResolvedValue({ error: {}, response: undefined })
 
-    await expect(gateway.approvePairing('K7QM-3XR9')).rejects.toBeInstanceOf(
+    await expect(gateway.approvePairing('K7QM-3XR9', false)).rejects.toBeInstanceOf(
       ExtensionPairingUnavailableError,
+    )
+  })
+
+  it('should map 428 on approve to a request from another address', async () => {
+    approve.mockResolvedValue(failure(428, 'This request comes from another address than yours.'))
+
+    await expect(gateway.approvePairing('K7QM-3XR9', false)).rejects.toBeInstanceOf(
+      PairingFromAnotherAddressError,
+    )
+  })
+
+  it.each([true, false])('should send the confirmation %s with the approval', async (confirm) => {
+    approve.mockResolvedValue({ data: undefined, error: undefined, response: { status: 204 } })
+
+    await gateway.approvePairing('K7QM-3XR9', confirm)
+
+    expect(approve).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { confirm_other_address: confirm } }),
     )
   })
 
   it('should resolve quietly on success', async () => {
     approve.mockResolvedValue({ data: undefined, error: undefined, response: { status: 204 } })
 
-    await expect(gateway.approvePairing('K7QM-3XR9')).resolves.toBeUndefined()
+    await expect(gateway.approvePairing('K7QM-3XR9', false)).resolves.toBeUndefined()
   })
 })
