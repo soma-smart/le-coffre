@@ -9,6 +9,8 @@ import type { Password } from '@/domain/password/Password'
 import { PasswordDomainError } from '@/domain/password/errors'
 import { VaultLockedError } from '@/domain/vault/errors'
 import { createTestContext } from '@/test/componentTestHelpers'
+import { useGroupsStore } from '@/stores/groups'
+import { useUserStore } from '@/stores/user'
 
 // The reveal/copy/delete handlers surface failures through PrimeVue toasts,
 // and delete goes through a confirm dialog — capture both through module
@@ -247,5 +249,112 @@ describe('PasswordDetailPane', () => {
     expect(deleteSpy).toHaveBeenCalledWith('pwd-1')
     expect(wrapper.emitted('deleted')).toHaveLength(1)
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }))
+  })
+})
+
+describe('PasswordDetailPane, for a share the viewer received', () => {
+  const received: Password = {
+    ...samplePassword,
+    id: 'pwd-received',
+    name: 'Unsolicited',
+    groupId: 'someone-elses-group',
+    canWrite: false,
+    accessibleGroupIds: ['someone-elses-group', 'my-personal-group'],
+  }
+  let repo: InMemoryPasswordRepository
+  let pinia: Pinia
+  let container: Container
+
+  beforeEach(() => {
+    toastAdd.mockClear()
+    confirmRequire.mockClear()
+    repo = new InMemoryPasswordRepository().seed(received, 'secret')
+    ;({ pinia, container } = createTestContext({ passwordRepository: repo }))
+    useUserStore().currentUser = {
+      id: 'bob',
+      username: 'bob',
+      email: 'bob@example.com',
+      name: 'Bob',
+      roles: [],
+      personalGroupId: 'my-personal-group',
+      isSso: false,
+    }
+    const groupsStore = useGroupsStore()
+    groupsStore.groups = [
+      {
+        id: 'my-personal-group',
+        name: 'Bob',
+        isPersonal: true,
+        userId: 'bob',
+        owners: ['bob'],
+        members: [],
+      },
+      {
+        id: 'my-team',
+        name: 'Team',
+        isPersonal: false,
+        userId: null,
+        owners: ['bob'],
+        members: ['bob'],
+      },
+    ]
+  })
+
+  const removeButton = (wrapper: ReturnType<typeof mountPane>) =>
+    wrapper.find('[data-testid="remove-incoming-share"]')
+
+  it('offers to remove the share next to the other actions', () => {
+    const wrapper = mountPane(container, pinia, { password: received })
+
+    expect(removeButton(wrapper).exists()).toBe(true)
+  })
+
+  it('does not offer it to the owners of the password', () => {
+    const owned = { ...received, groupId: 'my-team', canWrite: true }
+    const wrapper = mountPane(container, pinia, { password: owned })
+
+    expect(removeButton(wrapper).exists()).toBe(false)
+  })
+
+  it('does not offer it when the share reached a group the viewer only belongs to', () => {
+    useGroupsStore().groups = [
+      {
+        id: 'my-personal-group',
+        name: 'Bob',
+        isPersonal: true,
+        userId: 'bob',
+        owners: ['carol'],
+        members: ['bob'],
+      },
+    ]
+    const wrapper = mountPane(container, pinia, { password: received })
+
+    expect(removeButton(wrapper).exists()).toBe(false)
+  })
+
+  it('removes the share once confirmed and tells the workspace', async () => {
+    const wrapper = mountPane(container, pinia, { password: received })
+
+    await removeButton(wrapper).trigger('click')
+    const { accept } = confirmRequire.mock.calls[0][0]
+    await accept()
+    await flushPromises()
+
+    const access = await repo.listAccess('pwd-received')
+    expect(access.groups.map((group) => group.groupId)).not.toContain('my-personal-group')
+    expect(wrapper.emitted('unshared')).toHaveLength(1)
+  })
+
+  it('opens the sharing dialog to choose when the share reached several of the viewer groups', async () => {
+    const twice = {
+      ...received,
+      accessibleGroupIds: ['someone-elses-group', 'my-personal-group', 'my-team'],
+    }
+    const wrapper = mountPane(container, pinia, { password: twice })
+
+    await removeButton(wrapper).trigger('click')
+
+    expect(confirmRequire).not.toHaveBeenCalled()
+    expect(wrapper.emitted('share')).toEqual([[twice]])
   })
 })

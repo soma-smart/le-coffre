@@ -60,6 +60,12 @@ class CreatePasswordUseCase(TracedUseCase):
 
         self.password_repository.save(password)
         self.password_permissions_repository.set_owner(command.group_id, password.id)
+        # Checked again once owned: either this sees a deletion of the group,
+        # or the purge that follows the deletion sees this password.
+        if not self.group_access_gateway.group_exists(command.group_id):
+            self.password_repository.delete_many([password.id])
+            self.password_permissions_repository.revoke_all_access_for_passwords([password.id])
+            raise GroupNotFoundError(command.group_id)
 
         # Store event in password context (distributed architecture)
         event = PasswordCreatedEvent(

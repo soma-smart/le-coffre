@@ -18,6 +18,7 @@ from identity_access_management_context.domain.exceptions import (
     SsoEncryptionUnavailableError,
 )
 from shared_kernel.adapters.primary.dependencies import get_current_user
+from shared_kernel.adapters.primary.exceptions import NotAdminError
 from shared_kernel.domain.entities import ValidatedUser
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,8 @@ async def configure_sso_provider(
         raise HTTPException(status_code=400, detail=str(e)) from e
     except SsoEncryptionUnavailableError as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
+    except NotAdminError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
     except IdentityAccessManagementDomainError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:

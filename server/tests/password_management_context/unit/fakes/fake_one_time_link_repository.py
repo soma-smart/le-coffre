@@ -27,7 +27,7 @@ class FakeOneTimeLinkRepository(OneTimeLinkRepository):
         links = [link for link in self.storage.values() if link.password_id == password_id]
         return sorted(links, key=lambda link: link.created_at, reverse=True)[:limit]
 
-    def list_active_for_password(self, password_id: UUID, now: datetime, limit: int) -> list[OneTimeLink]:
+    def list_active_for_password(self, password_id: UUID, now: datetime, limit: int | None) -> list[OneTimeLink]:
         links = [
             link
             for link in self.storage.values()

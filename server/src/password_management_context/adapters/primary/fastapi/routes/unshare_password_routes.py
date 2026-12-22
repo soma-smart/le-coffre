@@ -39,7 +39,8 @@ def unshare_password(
 
     - **password_id**: UUID of the password to unshare
     - **group_id**: UUID of the group to revoke access from
-    - **Authentication**: Requires authentication via access_token cookie (owner only)
+    - **Authentication**: Requires authentication via access_token cookie, as an owner of the
+      password, or as an owner of the group the share targets (to drop a share it received)
 
     Returns status code 204 (No Content) on successful unsharing.
 

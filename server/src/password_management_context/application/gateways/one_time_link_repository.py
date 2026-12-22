@@ -36,13 +36,13 @@ class OneTimeLinkRepository(Protocol):
         """
         ...
 
-    def list_active_for_password(self, password_id: UUID, now: datetime, limit: int) -> list[OneTimeLink]:
+    def list_active_for_password(self, password_id: UUID, now: datetime, limit: int | None) -> list[OneTimeLink]:
         """List the still-redeemable links, most recent first.
 
         Filtered in the query rather than by trimming a page of recent links: an
         active link can sit behind any number of newer spent ones, and slicing
         the recent page would silently hide it from the owner who needs to
-        revoke it.
+        revoke it. A ``None`` limit lists them all.
         """
         ...
 

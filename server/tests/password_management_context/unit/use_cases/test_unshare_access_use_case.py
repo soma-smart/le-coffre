@@ -9,6 +9,7 @@ from password_management_context.domain.exceptions import (
     CannotUnshareWithOwnerError,
     PasswordAccessDeniedError,
     PasswordNotFoundError,
+    UserNotOwnerOfGroupError,
 )
 from password_management_context.domain.value_objects import PasswordPermission
 from tests.fakes import FakeDomainEventPublisher
@@ -28,6 +29,8 @@ def use_case(
     group_access_gateway: FakeGroupAccessGateway,
     domain_event_publisher: FakeDomainEventPublisher,
     password_event_repository: FakePasswordEventRepository,
+    time_gateway,
+    one_time_link_sweeper,
 ):
     return UnshareAccessUseCase(
         password_repository,
@@ -35,6 +38,8 @@ def use_case(
         group_access_gateway,
         domain_event_publisher,
         password_event_repository,
+        time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -131,3 +136,94 @@ def test_given_password_not_exists_when_unsharing_access_should_raise_password_n
     # Act: When owner unshares the resource
     with pytest.raises(PasswordNotFoundError):
         use_case.execute(UnshareResourceCommand(owner_id, user_id, password_id))
+
+
+PASSWORD_OWNER_ID = UUID("00000000-0000-0000-0000-00000000a001")
+RECIPIENT_ID = UUID("00000000-0000-0000-0000-00000000a002")
+RECIPIENT_MEMBER_ID = UUID("00000000-0000-0000-0000-00000000a003")
+STRANGER_ID = UUID("00000000-0000-0000-0000-00000000a004")
+OWNER_GROUP_ID = UUID("00000000-0000-0000-0000-00000000b001")
+RECIPIENT_GROUP_ID = UUID("00000000-0000-0000-0000-00000000b002")
+STRANGER_GROUP_ID = UUID("00000000-0000-0000-0000-00000000b003")
+
+
+@pytest.fixture()
+def incoming_share(
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    password,
+):
+    """A password owned by another group and shared with the recipient's group."""
+    password_repository.save(password)
+    password_permissions_repository.set_owner(OWNER_GROUP_ID, password.id)
+    group_access_gateway.set_group_owner(OWNER_GROUP_ID, PASSWORD_OWNER_ID)
+    password_permissions_repository.grant_access(RECIPIENT_GROUP_ID, password.id, PasswordPermission.READ)
+    group_access_gateway.set_group_owner(RECIPIENT_GROUP_ID, RECIPIENT_ID)
+    group_access_gateway.add_group_member(RECIPIENT_GROUP_ID, RECIPIENT_MEMBER_ID)
+    group_access_gateway.set_group_owner(STRANGER_GROUP_ID, STRANGER_ID)
+    return password
+
+
+def test_given_an_incoming_share_when_an_owner_of_the_recipient_group_removes_it_then_the_access_is_gone(
+    use_case: UnshareAccessUseCase,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    password_event_repository: FakePasswordEventRepository,
+    incoming_share,
+):
+    use_case.execute(UnshareResourceCommand(RECIPIENT_ID, RECIPIENT_GROUP_ID, incoming_share.id))
+
+    assert not password_permissions_repository.has_access_ignoring_expiry(
+        RECIPIENT_GROUP_ID, incoming_share.id, PasswordPermission.READ
+    )
+    (event,) = [e for e in password_event_repository.events if e["event_type"] == "PasswordUnsharedEvent"]
+    assert event["actor_principal_id"] == RECIPIENT_ID
+
+
+def test_given_an_incoming_share_when_a_plain_member_of_the_recipient_group_removes_it_then_it_is_refused(
+    use_case: UnshareAccessUseCase,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    incoming_share,
+):
+    with pytest.raises(UserNotOwnerOfGroupError):
+        use_case.execute(UnshareResourceCommand(RECIPIENT_MEMBER_ID, RECIPIENT_GROUP_ID, incoming_share.id))
+
+    assert password_permissions_repository.has_access_ignoring_expiry(
+        RECIPIENT_GROUP_ID, incoming_share.id, PasswordPermission.READ
+    )
+
+
+def test_given_an_incoming_share_when_the_owner_of_an_unrelated_group_removes_it_then_it_is_refused(
+    use_case: UnshareAccessUseCase,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    incoming_share,
+):
+    with pytest.raises(UserNotOwnerOfGroupError):
+        use_case.execute(UnshareResourceCommand(STRANGER_ID, RECIPIENT_GROUP_ID, incoming_share.id))
+
+    assert password_permissions_repository.has_access_ignoring_expiry(
+        RECIPIENT_GROUP_ID, incoming_share.id, PasswordPermission.READ
+    )
+
+
+def test_given_an_incoming_share_when_the_password_owner_removes_it_then_the_access_is_gone(
+    use_case: UnshareAccessUseCase,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    incoming_share,
+):
+    use_case.execute(UnshareResourceCommand(PASSWORD_OWNER_ID, RECIPIENT_GROUP_ID, incoming_share.id))
+
+    assert not password_permissions_repository.has_access_ignoring_expiry(
+        RECIPIENT_GROUP_ID, incoming_share.id, PasswordPermission.READ
+    )
+
+
+def test_given_no_share_to_their_group_when_a_group_owner_removes_one_then_it_is_refused_and_nothing_is_recorded(
+    use_case: UnshareAccessUseCase,
+    password_event_repository: FakePasswordEventRepository,
+    incoming_share,
+):
+    with pytest.raises(UserNotOwnerOfGroupError):
+        use_case.execute(UnshareResourceCommand(STRANGER_ID, STRANGER_GROUP_ID, incoming_share.id))
+
+    assert password_event_repository.events == []

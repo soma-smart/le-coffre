@@ -18,6 +18,8 @@ from identity_access_management_context.adapters.secondary.group_access_gateway_
     GroupAccessGatewayAdapter,
 )
 from identity_access_management_context.adapters.secondary.private_api import (
+    PrivateApiGroupPasswordCountGateway,
+    PrivateApiGroupPasswordsPurgeGateway,
     PrivateApiGroupUsageGateway,
     PrivateApiOneTimeLinkRevocationGateway,
 )
@@ -43,6 +45,8 @@ from identity_access_management_context.application.gateways import (
     ExtensionPairingRepository,
     GroupEventRepository,
     GroupMemberRepository,
+    GroupPasswordCountGateway,
+    GroupPasswordsPurgeGateway,
     GroupRepository,
     GroupUsageGateway,
     LoginLockoutGateway,
@@ -90,6 +94,7 @@ from identity_access_management_context.application.use_cases import (
     GetServiceAccountMeUseCase,
     GetSsoAuthorizeUrlUseCase,
     GetStatisticForAdminUseCase,
+    GetUserDeletionPreviewUseCase,
     GetUserMeUseCase,
     GetUserUseCase,
     IsSsoConfigSetUseCase,
@@ -117,19 +122,25 @@ from identity_access_management_context.application.use_cases import (
     UpdateUserUseCase,
 )
 from password_management_context.adapters.primary.private_api import (
+    GroupPasswordCountApi,
+    GroupPasswordsPurgeApi,
     GroupUsageApi,
     OneTimeLinkRevocationApi,
 )
 from password_management_context.adapters.secondary import (
     SqlOneTimeLinkRepository,
+    SqlPasswordEventRepository,
     SqlPasswordPermissionsRepository,
+    SqlPasswordRepository,
 )
-from password_management_context.application.services import PasswordReadAccessService
+from password_management_context.application.services import PasswordReadAccessService, UnreadableOneTimeLinkSweeper
 from password_management_context.application.use_cases import (
+    CountGroupPasswordsUseCase,
     IsGroupUsedUseCase,
+    PurgeGroupPasswordsUseCase,
     RevokeUnreadableOneTimeLinksForCreatorUseCase,
 )
-from security.client_ip import resolve_client_ip
+from security.client_ip import resolve_client_ip, resolve_distinct_client_ip
 from shared_kernel.adapters.primary.dependencies import get_session
 from shared_kernel.adapters.secondary.utc_time_gateway import UtcTimeGateway
 from shared_kernel.application.gateways import DomainEventPublisher, PrincipalRepository, TimeGateway
@@ -232,10 +243,29 @@ def get_one_time_link_revocation_gateway(
         ),
     )
     revoke_unreadable_use_case = RevokeUnreadableOneTimeLinksForCreatorUseCase(
-        one_time_link_repository, read_access_service, time_gateway
+        one_time_link_repository,
+        UnreadableOneTimeLinkSweeper(one_time_link_repository, read_access_service),
+        time_gateway,
     )
     revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, time_gateway, revoke_unreadable_use_case)
     return PrivateApiOneTimeLinkRevocationGateway(revocation_api)
+
+
+def get_group_passwords_purge_gateway(
+    session: Session = Depends(get_session),
+) -> GroupPasswordsPurgeGateway:
+    purge_use_case = PurgeGroupPasswordsUseCase(
+        SqlPasswordRepository(session),
+        SqlPasswordPermissionsRepository(session),
+        SqlOneTimeLinkRepository(session),
+        SqlPasswordEventRepository(session),
+    )
+    return PrivateApiGroupPasswordsPurgeGateway(GroupPasswordsPurgeApi(purge_use_case))
+
+
+def get_group_password_count_gateway(session: Session = Depends(get_session)) -> GroupPasswordCountGateway:
+    count_use_case = CountGroupPasswordsUseCase(SqlPasswordPermissionsRepository(session))
+    return PrivateApiGroupPasswordCountGateway(GroupPasswordCountApi(count_use_case))
 
 
 def get_user_repository(session: Session = Depends(get_session)) -> UserRepository:
@@ -359,6 +389,8 @@ def get_delete_user_usecase(
     service_account_departure_notice_service: ServiceAccountDepartureNoticeService = Depends(
         get_service_account_departure_notice_service
     ),
+    group_passwords_purge_gateway: GroupPasswordsPurgeGateway = Depends(get_group_passwords_purge_gateway),
+    group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
 ):
     return DeleteUserUseCase(
         user_repository,
@@ -374,6 +406,20 @@ def get_delete_user_usecase(
         service_account_revocation_service,
         group_usage_gateway,
         service_account_departure_notice_service,
+        group_passwords_purge_gateway,
+        group_event_repository,
+    )
+
+
+def get_user_deletion_preview_usecase(
+    user_repository: UserRepository = Depends(get_user_repository),
+    group_repository: GroupRepository = Depends(get_group_repository),
+    group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
+    group_usage_gateway: GroupUsageGateway = Depends(get_group_usage_gateway),
+    group_password_count_gateway: GroupPasswordCountGateway = Depends(get_group_password_count_gateway),
+) -> GetUserDeletionPreviewUseCase:
+    return GetUserDeletionPreviewUseCase(
+        user_repository, group_repository, group_member_repository, group_usage_gateway, group_password_count_gateway
     )
 
 
@@ -678,6 +724,7 @@ def get_add_user_to_group_usecase(
     group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
+    one_time_link_revocation_gateway: OneTimeLinkRevocationGateway = Depends(get_one_time_link_revocation_gateway),
 ):
     return AddUserToGroupUseCase(
         user_repository,
@@ -685,6 +732,7 @@ def get_add_user_to_group_usecase(
         group_member_repository,
         event_publisher,
         group_event_repository,
+        one_time_link_revocation_gateway,
     )
 
 
@@ -907,6 +955,15 @@ def get_rotate_service_account_token_usecase(
 # shared_kernel's dependencies, so putting it there would close a real cycle.
 def get_client_ip(request: Request) -> str:
     return resolve_client_ip(
+        request,
+        trusted_proxies=request.app.state.rate_limit_trusted_proxies,
+        hops=request.app.state.rate_limit_trusted_proxy_hops,
+    )
+
+
+def get_pairing_client_ip(request: Request) -> str | None:
+    """The address a pairing compares, None when a proxy's own would make strangers match."""
+    return resolve_distinct_client_ip(
         request,
         trusted_proxies=request.app.state.rate_limit_trusted_proxies,
         hops=request.app.state.rate_limit_trusted_proxy_hops,

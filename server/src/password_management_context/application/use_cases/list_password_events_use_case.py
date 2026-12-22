@@ -11,6 +11,7 @@ from password_management_context.application.gateways import (
     PasswordVaultAccessGateway,
     UserInfoGateway,
 )
+from password_management_context.application.gateways.password_permissions_repository import GroupPermissions
 from password_management_context.application.responses import (
     EventActor,
     ListPasswordEventsResponse,
@@ -24,8 +25,20 @@ from shared_kernel.application.gateways.time_gateway import TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
 from shared_kernel.domain.services import AdminPermissionChecker
 
+# The events that name the group a share was granted to, or withdrawn from.
+_SHARE_GROUP_KEYS = ("shared_with_group_id", "unshared_with_group_id")
+# Filed under the link's issuer, but done by an anonymous reader: not an action of the issuer's.
+_NOT_THE_ACTOR_S_OWN = frozenset({"OneTimeLinkReadEvent"})
+
 
 class ListPasswordEventsUseCase(TracedUseCase):
+    """The history of a password.
+
+    An administrator and the owner group see all of it. A recipient of a share
+    sees the shares of its own groups and its own actions: not who else read
+    the password, nor what was shared elsewhere.
+    """
+
     def __init__(
         self,
         password_repository: PasswordRepository,
@@ -49,9 +62,12 @@ class ListPasswordEventsUseCase(TracedUseCase):
         if not password_entity:
             raise PasswordNotFoundError(command.password_id)
 
-        if not AdminPermissionChecker.is_admin(command.requesting_user):
-            if not self._principal_has_access_through_groups(command.requesting_user.user_id, command.password_id):
-                raise PasswordAccessDeniedError(command.requesting_user.user_id, command.password_id)
+        requester_id = command.requesting_user.user_id
+        all_permissions = self.password_permissions_repository.list_all_permissions_for(command.password_id)
+        is_admin = AdminPermissionChecker.is_admin(command.requesting_user)
+        its_groups = set() if is_admin else self.group_access_gateway.groups_among(requester_id, all_permissions.keys())
+        if not is_admin and not self._has_live_access(its_groups, all_permissions):
+            raise PasswordAccessDeniedError(requester_id, command.password_id)
 
         self.password_vault_access_gateway.ensure_vault_is_unlocked()
 
@@ -61,6 +77,10 @@ class ListPasswordEventsUseCase(TracedUseCase):
             start_date=command.start_date,
             end_date=command.end_date,
         )
+
+        owner_group_id = next((group_id for group_id, access in all_permissions.items() if access.is_owner), None)
+        if not is_admin and owner_group_id not in its_groups:
+            events = self._concerning(requester_id, its_groups, events)
 
         actors: dict[UUID, EventActor | None] = {}
 
@@ -106,21 +126,28 @@ class ListPasswordEventsUseCase(TracedUseCase):
 
         return ListPasswordEventsResponse(events=event_items)
 
-    def _principal_has_access_through_groups(self, principal_id: UUID, password_id: UUID) -> bool:
-        all_permissions = self.password_permissions_repository.list_all_permissions_for(password_id)
+    def _concerning(self, principal_id: UUID, its_groups: set[UUID], events: list[dict]) -> list[dict]:
+        """The events this principal took part in, or that shared the password with one of its groups."""
+
+        def share_groups(event: dict) -> set[UUID]:
+            return {UUID(value) for key in _SHARE_GROUP_KEYS if isinstance(value := event["event_data"].get(key), str)}
+
+        # A group no longer shared with is no longer among the permissions: one more lookup covers them all.
+        unknown = {group_id for event in events for group_id in share_groups(event)} - its_groups
+        its_groups = its_groups | self.group_access_gateway.groups_among(principal_id, unknown)
+        return [
+            event
+            for event in events
+            if (
+                str(event["actor_principal_id"]) == str(principal_id)
+                and event["event_type"] not in _NOT_THE_ACTOR_S_OWN
+            )
+            or share_groups(event) & its_groups
+        ]
+
+    def _has_live_access(self, its_groups: set[UUID], all_permissions: GroupPermissions) -> bool:
+        # The history names who reached the password and when it was shared,
+        # so it has to lapse with the access it documents. Keeping it open
+        # once the share expired would make the revocation only partial.
         now = self.time_gateway.get_current_time()
-
-        for group_id, access in all_permissions.items():
-            # The history names who reached the password and when it was shared,
-            # so it has to lapse with the access it documents. Keeping it open
-            # once the share expired would make the revocation only partial.
-            if not access.grants_read(now):
-                continue
-
-            is_owner = self.group_access_gateway.is_principal_owner_of_group(principal_id, group_id)
-            is_member = self.group_access_gateway.is_principal_member_of_group(principal_id, group_id)
-
-            if is_owner or is_member:
-                return True
-
-        return False
+        return any(access.grants_read(now) for group_id, access in all_permissions.items() if group_id in its_groups)

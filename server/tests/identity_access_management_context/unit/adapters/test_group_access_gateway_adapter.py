@@ -190,3 +190,31 @@ def test_given_a_service_account_when_listing_group_principals_then_it_is_not_am
 
     assert account.id not in adapter.get_group_member_principals(shared_group.id)
     assert account.id not in adapter.get_group_owner_principals(shared_group.id)
+
+
+def test_given_groups_of_every_kind_when_asking_which_a_principal_belongs_to_then_each_is_found(
+    adapter, group_repository: FakeGroupRepository, group_member_repository: FakeGroupMemberRepository
+):
+    user_id = uuid4()
+    owned, joined, foreign = (Group(id=uuid4(), name=name, is_personal=False) for name in ("Own", "Joined", "Foreign"))
+    personal = PersonalGroup(id=uuid4(), name="Me", principal_id=user_id)
+    for group in (owned, joined, foreign):
+        group_repository.save_group(group)
+    group_repository.save_personal_group(personal)
+    group_member_repository.add_member(owned.id, user_id, is_owner=True)
+    group_member_repository.add_member(joined.id, user_id, is_owner=False)
+
+    found = adapter.groups_among(user_id, [owned.id, joined.id, foreign.id, personal.id])
+
+    assert found == {owned.id, joined.id, personal.id}
+
+
+def test_given_a_service_account_when_asking_which_groups_it_belongs_to_then_only_its_own_is_found(
+    adapter, shared_group, group_repository: FakeGroupRepository, service_account_repository
+):
+    other_group = Group(id=uuid4(), name="Other", is_personal=False)
+    group_repository.save_group(other_group)
+    account = ServiceAccount.create(group_id=shared_group.id, name="nightly-backup")
+    service_account_repository.create([account])
+
+    assert adapter.groups_among(account.id, [shared_group.id, other_group.id]) == {shared_group.id}

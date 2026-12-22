@@ -6,6 +6,7 @@ from password_management_context.application.commands import CreatePasswordComma
 from password_management_context.application.use_cases import CreatePasswordUseCase
 from password_management_context.domain.exceptions import (
     GroupNotFoundError,
+    PasswordNotFoundError,
     UserNotOwnerOfGroupError,
 )
 from tests.shared_kernel.fakes import FakeEventPublisher
@@ -386,3 +387,37 @@ def test_given_folder_with_surrounding_spaces_when_creating_password_should_stor
     password_id = use_case.execute(command)
 
     assert password_repository.get_by_id(password_id).folder == expected
+
+
+def test_given_the_group_deleted_while_the_password_is_saved_when_creating_then_nothing_is_left(
+    use_case: CreatePasswordUseCase,
+    password_repository: FakePasswordRepository,
+    password_permissions_repository: FakePasswordPermissionsRepository,
+    group_access_gateway: FakeGroupAccessGateway,
+    password_event_repository: FakePasswordEventRepository,
+    monkeypatch,
+):
+    """The purge of the group may have run already: the password would outlive it."""
+    password_id = UUID("7d742e0e-bb76-4728-83ef-8d546d7c62e5")
+    user_id = UUID("1d742e0e-bb76-4728-83ef-8d546d7c62e6")
+    group_id = UUID("2d742e0e-bb76-4728-83ef-8d546d7c62e7")
+    group_access_gateway.set_group_owner(group_id, user_id)
+    set_owner = password_permissions_repository.set_owner
+
+    def group_deleted_meanwhile(owner_id: UUID, owned_password_id: UUID) -> None:
+        set_owner(owner_id, owned_password_id)
+        group_access_gateway.delete_group(owner_id)
+
+    monkeypatch.setattr(password_permissions_repository, "set_owner", group_deleted_meanwhile)
+
+    with pytest.raises(GroupNotFoundError):
+        use_case.execute(
+            CreatePasswordCommand(
+                principal_id=user_id, group_id=group_id, id=password_id, name="db", decrypted_password=ANY_PASSWORD
+            )
+        )
+
+    with pytest.raises(PasswordNotFoundError):
+        password_repository.get_by_id(password_id)
+    assert password_permissions_repository.list_password_ids_owned_by(group_id) == []
+    assert password_event_repository.events == []

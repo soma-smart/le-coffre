@@ -23,6 +23,9 @@ class FakeGroupAccessGateway:
             principal_id, group_id
         )
 
+    def groups_among(self, principal_id: UUID, group_ids) -> set[UUID]:
+        return {group_id for group_id in group_ids if self.is_principal_member_of_group(principal_id, group_id)}
+
     def group_exists(self, group_id: UUID) -> bool:
         return group_id in self._group_owners or group_id in self._group_members
 
@@ -42,6 +45,11 @@ class FakeGroupAccessGateway:
     def add_group_member(self, group_id: UUID, principal_id: UUID) -> None:
         """Test helper: register a user as a (non-owner) member of the group."""
         self._group_members.setdefault(group_id, set()).add(principal_id)
+
+    def delete_group(self, group_id: UUID) -> None:
+        """Test helper: the group is gone."""
+        self._group_owners.pop(group_id, None)
+        self._group_members.pop(group_id, None)
 
     def add_group_with_passwords(self, group_id: UUID) -> None:
         """Test helper to simulate a group owning passwords"""

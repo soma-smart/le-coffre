@@ -54,6 +54,7 @@
           @history="handleHistory"
           @oneTimeLink="handleOneTimeLink"
           @deleted="refreshPasswords"
+          @unshared="refreshPasswords"
         />
       </div>
     </div>

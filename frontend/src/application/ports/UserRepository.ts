@@ -1,4 +1,10 @@
-import type { SearchUser, User, UserPasswordEvent } from '@/domain/user/User'
+import type {
+  OrphanedGroupDecision,
+  SearchUser,
+  User,
+  UserDeletionPreview,
+  UserPasswordEvent,
+} from '@/domain/user/User'
 
 export interface CreateUserInput {
   username: string
@@ -33,14 +39,17 @@ export interface ListUserPasswordEventsFilters {
 export interface UserRepository {
   /** null when no authenticated user is available (e.g. 401 after logout). */
   getCurrent(): Promise<User | null>
-  get(userId: string): Promise<User>
+  /** Anyone may look a user up: the result is a search result, without roles. */
+  get(userId: string): Promise<SearchUser>
   list(): Promise<User[]>
   /** `query` is expected to be at least 3 characters; matches id/name/username. */
   search(query: string): Promise<SearchUser[]>
   create(input: CreateUserInput): Promise<string>
   update(input: UpdateUserInput): Promise<void>
   updatePassword(input: UpdateUserPasswordInput): Promise<void>
-  delete(userId: string): Promise<void>
+  getDeletionPreview(userId: string): Promise<UserDeletionPreview>
+  /** One decision per group of the preview, or UserDeletionOutdatedError. */
+  delete(userId: string, decisions?: OrphanedGroupDecision[]): Promise<void>
   promoteToAdmin(userId: string): Promise<void>
   listPasswordEvents(
     userId: string,

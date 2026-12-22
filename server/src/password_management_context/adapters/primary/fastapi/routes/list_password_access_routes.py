@@ -71,17 +71,20 @@ def list_password_access(
     List all users who have access to a specific password.
 
     - **password_id**: UUID of the password to query access for
-    - **Authentication**: Requires authentication via access_token cookie (owner only)
+    - **Authentication**: Requires authentication via access_token cookie
 
     Returns a list of users with their permissions and ownership status.
-    Only the owner of the password can list who has access to it.
+    Only someone who can read the password gets an answer. The owner group, and
+    administrators who can read the password, see every access. A group the
+    password is shared with sees the owners of the owner group and its own
+    groups, not the other shares.
 
     Shares that have already expired are still listed, carrying a past
     **expires_at**, so their owner can see them and extend them.
     """
     try:
         command = ListAccessCommand(
-            requester_id=current_user.user_id,
+            requesting_user=current_user.to_authenticated_user(),
             password_id=password_id,
         )
         result = usecase.execute(command)

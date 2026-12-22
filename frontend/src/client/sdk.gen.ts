@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddMemberToGroupGroupsGroupIdMembersPostData, AddMemberToGroupGroupsGroupIdMembersPostErrors, AddMemberToGroupGroupsGroupIdMembersPostResponses, AddOwnerToGroupGroupsGroupIdOwnersPostData, AddOwnerToGroupGroupsGroupIdOwnersPostErrors, AddOwnerToGroupGroupsGroupIdOwnersPostResponses, AdminLoginAuthLoginPostData, AdminLoginAuthLoginPostErrors, AdminLoginAuthLoginPostResponses, ApproveExtensionPairingExtensionPairingUserCodeApprovePostData, ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors, ApproveExtensionPairingExtensionPairingUserCodeApprovePostResponses, ConfigureSsoProviderAuthSsoConfigurePostData, ConfigureSsoProviderAuthSsoConfigurePostErrors, ConfigureSsoProviderAuthSsoConfigurePostResponses, ConsumeOneTimeLinkOneTimeLinksConsumePostData, ConsumeOneTimeLinkOneTimeLinksConsumePostErrors, ConsumeOneTimeLinkOneTimeLinksConsumePostResponses, CreateGroupGroupsPostData, CreateGroupGroupsPostErrors, CreateGroupGroupsPostResponses, CreateOneTimeLinkPasswordsPasswordIdOneTimeLinksPostData, CreateOneTimeLinkPasswordsPasswordIdOneTimeLinksPostErrors, CreateOneTimeLinkPasswordsPasswordIdOneTimeLinksPostResponses, CreatePasswordPasswordsPostData, CreatePasswordPasswordsPostErrors, CreatePasswordPasswordsPostResponses, CreateServiceAccountIamServiceAccountsPostData, CreateServiceAccountIamServiceAccountsPostErrors, CreateServiceAccountIamServiceAccountsPostResponses, CreateUserUsersPostData, CreateUserUsersPostErrors, CreateUserUsersPostResponses, CreateVaultVaultSetupPostData, CreateVaultVaultSetupPostErrors, CreateVaultVaultSetupPostResponses, DeleteGroupGroupsGroupIdDeleteData, DeleteGroupGroupsGroupIdDeleteErrors, DeleteGroupGroupsGroupIdDeleteResponses, DeletePasswordPasswordsPasswordIdDeleteData, DeletePasswordPasswordsPasswordIdDeleteErrors, DeletePasswordPasswordsPasswordIdDeleteResponses, DeleteUserUsersUserIdDeleteData, DeleteUserUsersUserIdDeleteErrors, DeleteUserUsersUserIdDeleteResponses, DemoteOwnerToMemberGroupsGroupIdOwnersUserIdDeleteData, DemoteOwnerToMemberGroupsGroupIdOwnersUserIdDeleteErrors, DemoteOwnerToMemberGroupsGroupIdOwnersUserIdDeleteResponses, DenyExtensionPairingExtensionPairingUserCodeDenyPostData, DenyExtensionPairingExtensionPairingUserCodeDenyPostErrors, DenyExtensionPairingExtensionPairingUserCodeDenyPostResponses, ExchangeExtensionDeviceExtensionDeviceExchangePostData, ExchangeExtensionDeviceExtensionDeviceExchangePostErrors, ExchangeExtensionDeviceExtensionDeviceExchangePostResponses, GetCsrfTokenAuthCsrfTokenGetData, GetCsrfTokenAuthCsrfTokenGetResponses, GetExtensionPairingExtensionPairingUserCodeGetData, GetExtensionPairingExtensionPairingUserCodeGetErrors, GetExtensionPairingExtensionPairingUserCodeGetResponses, GetExtensionSessionExtensionSessionGetData, GetExtensionSessionExtensionSessionGetResponses, GetGroupGroupsGroupIdGetData, GetGroupGroupsGroupIdGetErrors, GetGroupGroupsGroupIdGetResponses, GetNotificationPreferencesNotificationsPreferencesGetData, GetNotificationPreferencesNotificationsPreferencesGetResponses, GetPasswordPasswordsPasswordIdGetData, GetPasswordPasswordsPasswordIdGetErrors, GetPasswordPasswordsPasswordIdGetResponses, GetPasswordStatisticForAdminPasswordsStatisticsGetData, GetPasswordStatisticForAdminPasswordsStatisticsGetResponses, GetServiceAccountMeIamServiceAccountsMeGetData, GetServiceAccountMeIamServiceAccountsMeGetErrors, GetServiceAccountMeIamServiceAccountsMeGetResponses, GetSsoUrlAuthSsoUrlGetData, GetSsoUrlAuthSsoUrlGetErrors, GetSsoUrlAuthSsoUrlGetResponses, GetStatisticForAdminIamStatisticsGetData, GetStatisticForAdminIamStatisticsGetResponses, GetUserMeUsersMeGetData, GetUserMeUsersMeGetResponses, GetUserUsersUserIdGetData, GetUserUsersUserIdGetErrors, GetUserUsersUserIdGetResponses, GetVaultStatusVaultStatusGetData, GetVaultStatusVaultStatusGetErrors, GetVaultStatusVaultStatusGetResponses, HealthCheckHealthGetData, HealthCheckHealthGetResponses, IsSsoConfigSetAuthSsoIsConfiguredGetData, IsSsoConfigSetAuthSsoIsConfiguredGetResponses, ListExtensionGroupsExtensionGroupsGetData, ListExtensionGroupsExtensionGroupsGetResponses, ListExtensionTokensExtensionTokensGetData, ListExtensionTokensExtensionTokensGetResponses, ListGroupEventsGroupsGroupIdEventsGetData, ListGroupEventsGroupsGroupIdEventsGetErrors, ListGroupEventsGroupsGroupIdEventsGetResponses, ListGroupsGroupsGetData, ListGroupsGroupsGetErrors, ListGroupsGroupsGetResponses, ListMyOneTimeLinksOneTimeLinksMineGetData, ListMyOneTimeLinksOneTimeLinksMineGetErrors, ListMyOneTimeLinksOneTimeLinksMineGetResponses, ListOneTimeLinksForAdminAdminOneTimeLinksGetData, ListOneTimeLinksForAdminAdminOneTimeLinksGetErrors, ListOneTimeLinksForAdminAdminOneTimeLinksGetResponses, ListOneTimeLinksPasswordsPasswordIdOneTimeLinksGetData, ListOneTimeLinksPasswordsPasswordIdOneTimeLinksGetErrors, ListOneTimeLinksPasswordsPasswordIdOneTimeLinksGetResponses, ListPasswordAccessPasswordsPasswordIdAccessGetData, ListPasswordAccessPasswordsPasswordIdAccessGetErrors, ListPasswordAccessPasswordsPasswordIdAccessGetResponses, ListPasswordEventsByActorAdminUsersUserIdPasswordEventsGetData, ListPasswordEventsByActorAdminUsersUserIdPasswordEventsGetErrors, ListPasswordEventsByActorAdminUsersUserIdPasswordEventsGetResponses, ListPasswordEventsPasswordsPasswordIdEventsGetData, ListPasswordEventsPasswordsPasswordIdEventsGetErrors, ListPasswordEventsPasswordsPasswordIdEventsGetResponses, ListPasswordsPasswordsListGetData, ListPasswordsPasswordsListGetErrors, ListPasswordsPasswordsListGetResponses, ListServiceAccountsIamServiceAccountsGetData, ListServiceAccountsIamServiceAccountsGetErrors, ListServiceAccountsIamServiceAccountsGetResponses, ListUsersUsersGetData, ListUsersUsersGetResponses, LockVaultVaultLockPostData, LockVaultVaultLockPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostErrors, LogoutAuthLogoutPostResponses, PromoteUserToAdminUsersUserIdPromoteAdminPostData, PromoteUserToAdminUsersUserIdPromoteAdminPostErrors, PromoteUserToAdminUsersUserIdPromoteAdminPostResponses, ReadinessCheckHealthReadyGetData, ReadinessCheckHealthReadyGetResponses, RefreshAccessTokenAuthRefreshTokenPostData, RefreshAccessTokenAuthRefreshTokenPostErrors, RefreshAccessTokenAuthRefreshTokenPostResponses, RegisterAdminAuthRegisterAdminPostData, RegisterAdminAuthRegisterAdminPostErrors, RegisterAdminAuthRegisterAdminPostResponses, RegisterExtensionDeviceExtensionDevicePostData, RegisterExtensionDeviceExtensionDevicePostErrors, RegisterExtensionDeviceExtensionDevicePostResponses, RemoveMemberFromGroupGroupsGroupIdMembersUserIdDeleteData, RemoveMemberFromGroupGroupsGroupIdMembersUserIdDeleteErrors, RemoveMemberFromGroupGroupsGroupIdMembersUserIdDeleteResponses, RevokeAllExtensionTokensExtensionTokensDeleteData, RevokeAllExtensionTokensExtensionTokensDeleteResponses, RevokeAllExtensionTokensForUserAdminUsersUserIdExtensionTokensDeleteData, RevokeAllExtensionTokensForUserAdminUsersUserIdExtensionTokensDeleteErrors, RevokeAllExtensionTokensForUserAdminUsersUserIdExtensionTokensDeleteResponses, RevokeAllOneTimeLinksForUserAdminUsersUserIdOneTimeLinksDeleteData, RevokeAllOneTimeLinksForUserAdminUsersUserIdOneTimeLinksDeleteErrors, RevokeAllOneTimeLinksForUserAdminUsersUserIdOneTimeLinksDeleteResponses, RevokeExtensionTokenExtensionTokensTokenIdDeleteData, RevokeExtensionTokenExtensionTokensTokenIdDeleteErrors, RevokeExtensionTokenExtensionTokensTokenIdDeleteResponses, RevokeOneTimeLinkForAdminAdminOneTimeLinksLinkIdDeleteData, RevokeOneTimeLinkForAdminAdminOneTimeLinksLinkIdDeleteErrors, RevokeOneTimeLinkForAdminAdminOneTimeLinksLinkIdDeleteResponses, RevokeOneTimeLinkOneTimeLinksLinkIdDeleteData, RevokeOneTimeLinkOneTimeLinksLinkIdDeleteErrors, RevokeOneTimeLinkOneTimeLinksLinkIdDeleteResponses, RevokeServiceAccountIamServiceAccountsServiceAccountIdDeleteData, RevokeServiceAccountIamServiceAccountsServiceAccountIdDeleteErrors, RevokeServiceAccountIamServiceAccountsServiceAccountIdDeleteResponses, RotateServiceAccountTokenIamServiceAccountsServiceAccountIdRotatePostData, RotateServiceAccountTokenIamServiceAccountsServiceAccountIdRotatePostErrors, RotateServiceAccountTokenIamServiceAccountsServiceAccountIdRotatePostResponses, SearchUsersUsersSearchGetData, SearchUsersUsersSearchGetErrors, SearchUsersUsersSearchGetResponses, SharePasswordPasswordsPasswordIdSharePostData, SharePasswordPasswordsPasswordIdSharePostErrors, SharePasswordPasswordsPasswordIdSharePostResponses, SsoCallbackAuthSsoCallbackGetData, SsoCallbackAuthSsoCallbackGetErrors, SsoCallbackAuthSsoCallbackGetResponses, UnlockVaultVaultUnlockPostData, UnlockVaultVaultUnlockPostErrors, UnlockVaultVaultUnlockPostResponses, UnsharePasswordPasswordsPasswordIdShareGroupIdDeleteData, UnsharePasswordPasswordsPasswordIdShareGroupIdDeleteErrors, UnsharePasswordPasswordsPasswordIdShareGroupIdDeleteResponses, UpdateGroupGroupsGroupIdPutData, UpdateGroupGroupsGroupIdPutErrors, UpdateGroupGroupsGroupIdPutResponses, UpdateNotificationPreferencesNotificationsPreferencesPutData, UpdateNotificationPreferencesNotificationsPreferencesPutErrors, UpdateNotificationPreferencesNotificationsPreferencesPutResponses, UpdatePasswordPasswordsPasswordIdPutData, UpdatePasswordPasswordsPasswordIdPutErrors, UpdatePasswordPasswordsPasswordIdPutResponses, UpdateShareExpirationPasswordsPasswordIdShareGroupIdPatchData, UpdateShareExpirationPasswordsPasswordIdShareGroupIdPatchErrors, UpdateShareExpirationPasswordsPasswordIdShareGroupIdPatchResponses, UpdateUserPasswordUsersMePasswordPutData, UpdateUserPasswordUsersMePasswordPutErrors, UpdateUserPasswordUsersMePasswordPutResponses, UpdateUserUsersUserIdPutData, UpdateUserUsersUserIdPutErrors, UpdateUserUsersUserIdPutResponses, ValidateVaultSetupVaultValidateSetupPostData, ValidateVaultSetupVaultValidateSetupPostErrors, ValidateVaultSetupVaultValidateSetupPostResponses } from './types.gen';
+import type { AddMemberToGroupGroupsGroupIdMembersPostData, AddMemberToGroupGroupsGroupIdMembersPostErrors, AddMemberToGroupGroupsGroupIdMembersPostResponses, AddOwnerToGroupGroupsGroupIdOwnersPostData, AddOwnerToGroupGroupsGroupIdOwnersPostErrors, AddOwnerToGroupGroupsGroupIdOwnersPostResponses, AdminLoginAuthLoginPostData, AdminLoginAuthLoginPostErrors, AdminLoginAuthLoginPostResponses, ApproveExtensionPairingExtensionPairingUserCodeApprovePostData, ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors, ApproveExtensionPairingExtensionPairingUserCodeApprovePostResponses, ConfigureSsoProviderAuthSsoConfigurePostData, ConfigureSsoProviderAuthSsoConfigurePostErrors, ConfigureSsoProviderAuthSsoConfigurePostResponses, ConsumeOneTimeLinkOneTimeLinksConsumePostData, ConsumeOneTimeLinkOneTimeLinksConsumePostErrors, ConsumeOneTimeLinkOneTimeLinksConsumePostResponses, CreateGroupGroupsPostData, CreateGroupGroupsPostErrors, CreateGroupGroupsPostResponses, CreateOneTimeLinkPasswordsPasswordIdOneTimeLinksPostData, CreateOneTimeLinkPasswordsPasswordIdOneTimeLinksPostErrors, CreateOneTimeLinkPasswordsPasswordIdOneTimeLinksPostResponses, CreatePasswordPasswordsPostData, CreatePasswordPasswordsPostErrors, CreatePasswordPasswordsPostResponses, CreateServiceAccountIamServiceAccountsPostData, CreateServiceAccountIamServiceAccountsPostErrors, CreateServiceAccountIamServiceAccountsPostResponses, CreateUserUsersPostData, CreateUserUsersPostErrors, CreateUserUsersPostResponses, CreateVaultVaultSetupPostData, CreateVaultVaultSetupPostErrors, CreateVaultVaultSetupPostResponses, DeleteGroupGroupsGroupIdDeleteData, DeleteGroupGroupsGroupIdDeleteErrors, DeleteGroupGroupsGroupIdDeleteResponses, DeletePasswordPasswordsPasswordIdDeleteData, DeletePasswordPasswordsPasswordIdDeleteErrors, DeletePasswordPasswordsPasswordIdDeleteResponses, DeleteUserUsersUserIdDeleteData, DeleteUserUsersUserIdDeleteErrors, DeleteUserUsersUserIdDeleteResponses, DemoteOwnerToMemberGroupsGroupIdOwnersUserIdDeleteData, DemoteOwnerToMemberGroupsGroupIdOwnersUserIdDeleteErrors, DemoteOwnerToMemberGroupsGroupIdOwnersUserIdDeleteResponses, DenyExtensionPairingExtensionPairingUserCodeDenyPostData, DenyExtensionPairingExtensionPairingUserCodeDenyPostErrors, DenyExtensionPairingExtensionPairingUserCodeDenyPostResponses, ExchangeExtensionDeviceExtensionDeviceExchangePostData, ExchangeExtensionDeviceExtensionDeviceExchangePostErrors, ExchangeExtensionDeviceExtensionDeviceExchangePostResponses, GetCsrfTokenAuthCsrfTokenGetData, GetCsrfTokenAuthCsrfTokenGetResponses, GetExtensionPairingExtensionPairingUserCodeGetData, GetExtensionPairingExtensionPairingUserCodeGetErrors, GetExtensionPairingExtensionPairingUserCodeGetResponses, GetExtensionSessionExtensionSessionGetData, GetExtensionSessionExtensionSessionGetResponses, GetGroupGroupsGroupIdGetData, GetGroupGroupsGroupIdGetErrors, GetGroupGroupsGroupIdGetResponses, GetNotificationPreferencesNotificationsPreferencesGetData, GetNotificationPreferencesNotificationsPreferencesGetResponses, GetPasswordPasswordsPasswordIdGetData, GetPasswordPasswordsPasswordIdGetErrors, GetPasswordPasswordsPasswordIdGetResponses, GetPasswordStatisticForAdminPasswordsStatisticsGetData, GetPasswordStatisticForAdminPasswordsStatisticsGetResponses, GetServiceAccountMeIamServiceAccountsMeGetData, GetServiceAccountMeIamServiceAccountsMeGetErrors, GetServiceAccountMeIamServiceAccountsMeGetResponses, GetSsoUrlAuthSsoUrlGetData, GetSsoUrlAuthSsoUrlGetErrors, GetSsoUrlAuthSsoUrlGetResponses, GetStatisticForAdminIamStatisticsGetData, GetStatisticForAdminIamStatisticsGetResponses, GetUserDeletionPreviewUsersUserIdDeletionPreviewGetData, GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors, GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses, GetUserMeUsersMeGetData, GetUserMeUsersMeGetResponses, GetUserUsersUserIdGetData, GetUserUsersUserIdGetErrors, GetUserUsersUserIdGetResponses, GetVaultStatusVaultStatusGetData, GetVaultStatusVaultStatusGetErrors, GetVaultStatusVaultStatusGetResponses, HealthCheckHealthGetData, HealthCheckHealthGetResponses, IsSsoConfigSetAuthSsoIsConfiguredGetData, IsSsoConfigSetAuthSsoIsConfiguredGetResponses, ListExtensionGroupsExtensionGroupsGetData, ListExtensionGroupsExtensionGroupsGetResponses, ListExtensionTokensExtensionTokensGetData, ListExtensionTokensExtensionTokensGetResponses, ListGroupEventsGroupsGroupIdEventsGetData, ListGroupEventsGroupsGroupIdEventsGetErrors, ListGroupEventsGroupsGroupIdEventsGetResponses, ListGroupsGroupsGetData, ListGroupsGroupsGetErrors, ListGroupsGroupsGetResponses, ListMyOneTimeLinksOneTimeLinksMineGetData, ListMyOneTimeLinksOneTimeLinksMineGetErrors, ListMyOneTimeLinksOneTimeLinksMineGetResponses, ListOneTimeLinksForAdminAdminOneTimeLinksGetData, ListOneTimeLinksForAdminAdminOneTimeLinksGetErrors, ListOneTimeLinksForAdminAdminOneTimeLinksGetResponses, ListOneTimeLinksPasswordsPasswordIdOneTimeLinksGetData, ListOneTimeLinksPasswordsPasswordIdOneTimeLinksGetErrors, ListOneTimeLinksPasswordsPasswordIdOneTimeLinksGetResponses, ListPasswordAccessPasswordsPasswordIdAccessGetData, ListPasswordAccessPasswordsPasswordIdAccessGetErrors, ListPasswordAccessPasswordsPasswordIdAccessGetResponses, ListPasswordEventsByActorAdminUsersUserIdPasswordEventsGetData, ListPasswordEventsByActorAdminUsersUserIdPasswordEventsGetErrors, ListPasswordEventsByActorAdminUsersUserIdPasswordEventsGetResponses, ListPasswordEventsPasswordsPasswordIdEventsGetData, ListPasswordEventsPasswordsPasswordIdEventsGetErrors, ListPasswordEventsPasswordsPasswordIdEventsGetResponses, ListPasswordsPasswordsListGetData, ListPasswordsPasswordsListGetErrors, ListPasswordsPasswordsListGetResponses, ListServiceAccountsIamServiceAccountsGetData, ListServiceAccountsIamServiceAccountsGetErrors, ListServiceAccountsIamServiceAccountsGetResponses, ListUsersUsersGetData, ListUsersUsersGetResponses, LockVaultVaultLockPostData, LockVaultVaultLockPostResponses, LogoutAuthLogoutPostData, LogoutAuthLogoutPostErrors, LogoutAuthLogoutPostResponses, PromoteUserToAdminUsersUserIdPromoteAdminPostData, PromoteUserToAdminUsersUserIdPromoteAdminPostErrors, PromoteUserToAdminUsersUserIdPromoteAdminPostResponses, ReadinessCheckHealthReadyGetData, ReadinessCheckHealthReadyGetResponses, RefreshAccessTokenAuthRefreshTokenPostData, RefreshAccessTokenAuthRefreshTokenPostErrors, RefreshAccessTokenAuthRefreshTokenPostResponses, RegisterAdminAuthRegisterAdminPostData, RegisterAdminAuthRegisterAdminPostErrors, RegisterAdminAuthRegisterAdminPostResponses, RegisterExtensionDeviceExtensionDevicePostData, RegisterExtensionDeviceExtensionDevicePostErrors, RegisterExtensionDeviceExtensionDevicePostResponses, RemoveMemberFromGroupGroupsGroupIdMembersUserIdDeleteData, RemoveMemberFromGroupGroupsGroupIdMembersUserIdDeleteErrors, RemoveMemberFromGroupGroupsGroupIdMembersUserIdDeleteResponses, RevokeAllExtensionTokensExtensionTokensDeleteData, RevokeAllExtensionTokensExtensionTokensDeleteResponses, RevokeAllExtensionTokensForUserAdminUsersUserIdExtensionTokensDeleteData, RevokeAllExtensionTokensForUserAdminUsersUserIdExtensionTokensDeleteErrors, RevokeAllExtensionTokensForUserAdminUsersUserIdExtensionTokensDeleteResponses, RevokeAllOneTimeLinksForUserAdminUsersUserIdOneTimeLinksDeleteData, RevokeAllOneTimeLinksForUserAdminUsersUserIdOneTimeLinksDeleteErrors, RevokeAllOneTimeLinksForUserAdminUsersUserIdOneTimeLinksDeleteResponses, RevokeExtensionTokenExtensionTokensTokenIdDeleteData, RevokeExtensionTokenExtensionTokensTokenIdDeleteErrors, RevokeExtensionTokenExtensionTokensTokenIdDeleteResponses, RevokeOneTimeLinkForAdminAdminOneTimeLinksLinkIdDeleteData, RevokeOneTimeLinkForAdminAdminOneTimeLinksLinkIdDeleteErrors, RevokeOneTimeLinkForAdminAdminOneTimeLinksLinkIdDeleteResponses, RevokeOneTimeLinkOneTimeLinksLinkIdDeleteData, RevokeOneTimeLinkOneTimeLinksLinkIdDeleteErrors, RevokeOneTimeLinkOneTimeLinksLinkIdDeleteResponses, RevokeServiceAccountIamServiceAccountsServiceAccountIdDeleteData, RevokeServiceAccountIamServiceAccountsServiceAccountIdDeleteErrors, RevokeServiceAccountIamServiceAccountsServiceAccountIdDeleteResponses, RotateServiceAccountTokenIamServiceAccountsServiceAccountIdRotatePostData, RotateServiceAccountTokenIamServiceAccountsServiceAccountIdRotatePostErrors, RotateServiceAccountTokenIamServiceAccountsServiceAccountIdRotatePostResponses, SearchUsersUsersSearchGetData, SearchUsersUsersSearchGetErrors, SearchUsersUsersSearchGetResponses, SharePasswordPasswordsPasswordIdSharePostData, SharePasswordPasswordsPasswordIdSharePostErrors, SharePasswordPasswordsPasswordIdSharePostResponses, SsoCallbackAuthSsoCallbackGetData, SsoCallbackAuthSsoCallbackGetErrors, SsoCallbackAuthSsoCallbackGetResponses, UnlockVaultVaultUnlockPostData, UnlockVaultVaultUnlockPostErrors, UnlockVaultVaultUnlockPostResponses, UnsharePasswordPasswordsPasswordIdShareGroupIdDeleteData, UnsharePasswordPasswordsPasswordIdShareGroupIdDeleteErrors, UnsharePasswordPasswordsPasswordIdShareGroupIdDeleteResponses, UpdateGroupGroupsGroupIdPutData, UpdateGroupGroupsGroupIdPutErrors, UpdateGroupGroupsGroupIdPutResponses, UpdateNotificationPreferencesNotificationsPreferencesPutData, UpdateNotificationPreferencesNotificationsPreferencesPutErrors, UpdateNotificationPreferencesNotificationsPreferencesPutResponses, UpdatePasswordPasswordsPasswordIdPutData, UpdatePasswordPasswordsPasswordIdPutErrors, UpdatePasswordPasswordsPasswordIdPutResponses, UpdateShareExpirationPasswordsPasswordIdShareGroupIdPatchData, UpdateShareExpirationPasswordsPasswordIdShareGroupIdPatchErrors, UpdateShareExpirationPasswordsPasswordIdShareGroupIdPatchResponses, UpdateUserPasswordUsersMePasswordPutData, UpdateUserPasswordUsersMePasswordPutErrors, UpdateUserPasswordUsersMePasswordPutResponses, UpdateUserUsersUserIdPutData, UpdateUserUsersUserIdPutErrors, UpdateUserUsersUserIdPutResponses, ValidateVaultSetupVaultValidateSetupPostData, ValidateVaultSetupVaultValidateSetupPostErrors, ValidateVaultSetupVaultValidateSetupPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -229,7 +229,9 @@ export const listPasswordsPasswordsListGet = <ThrowOnError extends boolean = fal
  * Retrieve the event history for a specific password.
  *
  * Admins can list events for any password. Owners and members can list events
- * for passwords they have access to through their groups.
+ * for passwords they have access to through their groups: the owner group sees
+ * the whole history, a group the password is shared with sees the shares of its
+ * own groups and its own actions.
  *
  * - **password_id**: The ID of the password
  * - **event_type**: Optional filter by event types
@@ -561,7 +563,8 @@ export const sharePasswordPasswordsPasswordIdSharePost = <ThrowOnError extends b
  *
  * - **password_id**: UUID of the password to unshare
  * - **group_id**: UUID of the group to revoke access from
- * - **Authentication**: Requires authentication via access_token cookie (owner only)
+ * - **Authentication**: Requires authentication via access_token cookie, as an owner of the
+ * password, or as an owner of the group the share targets (to drop a share it received)
  *
  * Returns status code 204 (No Content) on successful unsharing.
  *
@@ -612,10 +615,13 @@ export const updateShareExpirationPasswordsPasswordIdShareGroupIdPatch = <ThrowO
  * List all users who have access to a specific password.
  *
  * - **password_id**: UUID of the password to query access for
- * - **Authentication**: Requires authentication via access_token cookie (owner only)
+ * - **Authentication**: Requires authentication via access_token cookie
  *
  * Returns a list of users with their permissions and ownership status.
- * Only the owner of the password can list who has access to it.
+ * Only someone who can read the password gets an answer. The owner group, and
+ * administrators who can read the password, see every access. A group the
+ * password is shared with sees the owners of the owner group and its own
+ * groups, not the other shares.
  *
  * Shares that have already expired are still listed, carrying a past
  * **expires_at**, so their owner can see them and extend them.
@@ -708,10 +714,19 @@ export const searchUsersUsersSearchGet = <ThrowOnError extends boolean = false>(
  * Delete a user by its ID.
  *
  * - **Authentication**: Requires authentication via access_token cookie
+ * - **Authorization**: Requires admin role
  *
- * Returns status code 204 (No Content) on successful deletion, or 409 when the user
- * is the only owner of groups still in use: make someone else an owner of these
- * groups first. Groups that are not in use are deleted along with their last owner.
+ * The groups the user is the only owner of and that still hold passwords each need a
+ * decision in the body, as listed by the deletion preview: `hand_over` makes `new_owner_id`
+ * their owner (neither the requesting admin nor the deleted user), `delete` deletes the group
+ * with the passwords it owns, their shares and one-time links. The answer is 409 when the
+ * decisions do not match these groups, one missing or one too many, as on a retry once some
+ * were applied: read the preview again. A group that gains another owner while the deletion
+ * runs is kept despite a `delete` decision; the deletion record lists the groups it deleted.
+ * Groups that are not in use are deleted along with their last owner.
+ *
+ * The passwords of the user's personal space are deleted, with their shares and
+ * one-time links. Returns status code 204 (No Content) on success.
  */
 export const deleteUserUsersUserIdDelete = <ThrowOnError extends boolean = false>(options: Options<DeleteUserUsersUserIdDeleteData, ThrowOnError>): RequestResult<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteUserUsersUserIdDeleteResponses, DeleteUserUsersUserIdDeleteErrors, ThrowOnError>({
     security: [{
@@ -720,7 +735,11 @@ export const deleteUserUsersUserIdDelete = <ThrowOnError extends boolean = false
             type: 'apiKey'
         }],
     url: '/users/{user_id}',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -729,6 +748,8 @@ export const deleteUserUsersUserIdDelete = <ThrowOnError extends boolean = false
  * Retrieve a user by its ID.
  *
  * - **user_id**: The ID of the user to retrieve
+ *
+ * The same fields as a search result. Roles are listed to administrators by `GET /users/`.
  *
  * - **Authentication**: Requires authentication via access_token cookie
  */
@@ -844,6 +865,28 @@ export const promoteUserToAdminUsersUserIdPromoteAdminPost = <ThrowOnError exten
 });
 
 /**
+ * Preview what deleting a user removes
+ *
+ * Tell what deleting this user removes, before doing it.
+ *
+ * - **Authentication**: Requires authentication via access_token cookie
+ * - **Authorization**: Requires admin role
+ *
+ * Returns how many passwords their personal space holds, and the groups they are the only
+ * owner of that still hold passwords, with how many they own and how many were shared with
+ * them. Each of these groups needs a decision when deleting the user.
+ */
+export const getUserDeletionPreviewUsersUserIdDeletionPreviewGet = <ThrowOnError extends boolean = false>(options: Options<GetUserDeletionPreviewUsersUserIdDeletionPreviewGetData, ThrowOnError>): RequestResult<GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses, GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors, ThrowOnError> => (options.client ?? client).get<GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses, GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'access_token',
+            type: 'apiKey'
+        }],
+    url: '/users/{user_id}/deletion-preview',
+    ...options
+});
+
+/**
  * Login admin user
  *
  * Login an admin user.
@@ -927,9 +970,11 @@ export const configureSsoProviderAuthSsoConfigurePost = <ThrowOnError extends bo
  *
  * Get the SSO authorization URL.
  *
- * Generates a CSRF ``state`` bound to the caller via an httpOnly cookie,
- * embeds it in the authorization URL, and returns that URL. The state is
- * verified against the cookie when the provider calls back.
+ * Generates a CSRF ``state``, a PKCE ``code_verifier`` and a ``nonce``, each
+ * bound to the caller via an httpOnly cookie. The URL carries the state, the
+ * verifier's S256 challenge and the nonce. When the provider calls back, the
+ * state is checked against its cookie, the verifier goes with the code
+ * exchange, and the ID token must carry the nonce.
  */
 export const getSsoUrlAuthSsoUrlGet = <ThrowOnError extends boolean = false>(options?: Options<GetSsoUrlAuthSsoUrlGetData, ThrowOnError>): RequestResult<GetSsoUrlAuthSsoUrlGetResponses, GetSsoUrlAuthSsoUrlGetErrors, ThrowOnError> => (options?.client ?? client).get<GetSsoUrlAuthSsoUrlGetResponses, GetSsoUrlAuthSsoUrlGetErrors, ThrowOnError>({ url: '/auth/sso/url', ...options });
 
@@ -945,6 +990,13 @@ export const getSsoUrlAuthSsoUrlGet = <ThrowOnError extends boolean = false>(opt
  * - **state**: (Optional) State parameter for CSRF protection
  *
  * Returns user information and sets HTTP-only secure cookies with JWT tokens.
+ *
+ * The state must match the cookie set by `/auth/sso/url`; the PKCE verifier and
+ * nonce cookies set there go with the code exchange, and the ID token must carry
+ * that nonce. Otherwise the answer is 400.
+ *
+ * A first login creates the account, and answers 403 when the provider has not
+ * verified the email: false, or absent at a provider that lists the claim.
  *
  * Browser only: the provider always redirects to the vault's own callback page.
  * Non-browser clients (CLI, scripts) pair through `/extension/device/register`.
@@ -1434,6 +1486,10 @@ export const exchangeExtensionDeviceExtensionDeviceExchangePost = <ThrowOnError 
  * Everything returned except `device_name` is vouched for by the server. `device_name` is
  * self-reported by the extension, so the page must present it as untrusted. `created_from_ip`
  * matters: a foreign address is what gives away a remote attacker who started the pairing.
+ * `from_viewer_address` says whether it is the address the page is viewed from, and is false
+ * when either address cannot tell one client from another. When it is false, approving needs
+ * a confirmation, and `access_lifetime_seconds` equals `other_address_access_lifetime_seconds`,
+ * at most 24 hours: the lifetime of any confirmed approval.
  *
  * Two different clocks travel here, and confusing them misleads the user at the one moment
  * consent is given: `expires_at` is when this *request* stops being approvable, minutes away,
@@ -1455,7 +1511,12 @@ export const getExtensionPairingExtensionPairingUserCodeGet = <ThrowOnError exte
  * Approve a pairing, binding it to the signed in account.
  *
  * - **user_code**: the code the user matched against their extension
+ * - **confirm_other_address**: the user started the request on another machine
  * - **Authentication**: requires authentication via access_token cookie
+ *
+ * A request not started from the approver's address needs `confirm_other_address`, and
+ * answers 428 without it. A confirmed approval mints a token of at most 24 hours, even if
+ * the addresses match by then.
  *
  * No credential is issued here. The token is minted when the extension redeems the pairing,
  * so its plaintext never waits anywhere for the extension to collect it.
@@ -1467,7 +1528,11 @@ export const approveExtensionPairingExtensionPairingUserCodeApprovePost = <Throw
             type: 'apiKey'
         }],
     url: '/extension/pairing/{user_code}/approve',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

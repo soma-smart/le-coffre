@@ -18,7 +18,7 @@ describe('PromoteUserToAdminUseCase', () => {
 
     await new PromoteUserToAdminUseCase(repo).execute({ userId: 'u1' })
 
-    expect((await repo.get('u1')).roles).toContain(ADMIN_ROLE)
+    expect((await repo.list())[0].roles).toContain(ADMIN_ROLE)
   })
 
   it('is idempotent — no duplicate admin role', async () => {
@@ -34,7 +34,7 @@ describe('PromoteUserToAdminUseCase', () => {
 
     await new PromoteUserToAdminUseCase(repo).execute({ userId: 'u1' })
 
-    const roles = (await repo.get('u1')).roles
+    const roles = (await repo.list())[0].roles
     expect(roles.filter((r) => r === ADMIN_ROLE)).toHaveLength(1)
   })
 
