@@ -105,7 +105,10 @@
           :style="{ width: '20%' }"
         >
           <template #body="slotProps">
-            <EventActorLabel :actor="slotProps.data.actor" />
+            <EventActorLabel
+              :actor="slotProps.data.actor"
+              :anonymous-recipient="isReadByAnonymousRecipient(slotProps.data.eventType)"
+            />
           </template>
         </Column>
 
@@ -195,10 +198,12 @@
                 <strong>{{ formatDateTime(slotProps.data.eventData.expiresAt as string) }}</strong>
               </span>
               <span v-else-if="slotProps.data.eventType === 'OneTimeLinkReadEvent'">
-                <!-- The actor column names the person who issued the link, since
-                     an anonymous reader has no user id to attribute it to. Say so
-                     here, or the row reads as if that user opened it themselves. -->
-                {{ t('common.passwordEvents.oneTimeLinkReadAnon') }}
+                <!-- Filed under the issuer; the actor column shows the anonymous reader. -->
+                {{
+                  t('common.passwordEvents.oneTimeLinkReadIssuedBy', {
+                    issuer: slotProps.data.actor?.displayName ?? t('common.unknownUser'),
+                  })
+                }}
               </span>
               <span v-else>
                 {{ JSON.stringify(slotProps.data.eventData) }}
@@ -215,7 +220,12 @@
 import { ref, watch, computed } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useI18n } from 'vue-i18n'
-import { eventSeverity, type Password, type PasswordEvent } from '@/domain/password/Password'
+import {
+  eventSeverity,
+  isReadByAnonymousRecipient,
+  type Password,
+  type PasswordEvent,
+} from '@/domain/password/Password'
 import { VaultLockedError } from '@/domain/vault/errors'
 import { useContainer } from '@/plugins/container'
 import { translateEventType } from '@/utils/eventTypeLabel'

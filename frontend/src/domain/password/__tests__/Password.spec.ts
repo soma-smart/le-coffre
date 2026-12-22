@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   accessibleGroupIdsFor,
   eventSeverity,
+  isReadByAnonymousRecipient,
   removableIncomingShareGroupIds,
   folderLabelOf,
   folderNamesOf,
@@ -121,6 +122,16 @@ describe('humanizeEventType', () => {
     ['OneTimeLinkReadEvent', 'One Time Link Read'],
   ])('humanizes %s to "%s"', (input, expected) => {
     expect(humanizeEventType(input)).toBe(expected)
+  })
+})
+
+describe('isReadByAnonymousRecipient', () => {
+  it('is true for a one-time link being opened', () => {
+    expect(isReadByAnonymousRecipient('OneTimeLinkReadEvent')).toBe(true)
+  })
+
+  it.each(['PasswordAccessedEvent', 'OneTimeLinkCreatedEvent'])('is false for %s', (eventType) => {
+    expect(isReadByAnonymousRecipient(eventType)).toBe(false)
   })
 })
 

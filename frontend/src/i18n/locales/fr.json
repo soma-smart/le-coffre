@@ -15,6 +15,7 @@
     "save": "Enregistrer",
     "refresh": "Actualiser",
     "unknownUser": "Utilisateur inconnu",
+    "anonymousRecipient": "Destinataire anonyme",
     "serviceAccount": "Compte de service",
     "serviceAccountActor": "Compte de service : {name}",
     "unknownGroup": "groupe inconnu",
@@ -89,7 +90,7 @@
       "accessed": "Mot de passe consulté",
       "deleted": "Mot de passe supprimé",
       "oneTimeLinkCreatedExpires": "Lien à usage unique créé, expire le",
-      "oneTimeLinkReadAnon": "Lien à usage unique ouvert par un destinataire anonyme",
+      "oneTimeLinkReadIssuedBy": "Lien émis par {issuer}",
       "oneTimeLinkReadAnonByIssuer": "Lien à usage unique émis par cet utilisateur, ouvert par un destinataire anonyme"
     },
     "durations": {

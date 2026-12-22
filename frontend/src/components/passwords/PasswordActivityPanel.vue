@@ -65,6 +65,7 @@
             <EventActorLabel
               class="shrink-0 text-muted-color whitespace-nowrap"
               :actor="item.actor"
+              :anonymous-recipient="isReadByAnonymousRecipient(item.eventType)"
             />
           </div>
           <div v-else class="flex items-center justify-between gap-3">
@@ -85,7 +86,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { eventSeverity, type PasswordEvent } from '@/domain/password/Password'
+import {
+  eventSeverity,
+  isReadByAnonymousRecipient,
+  type PasswordEvent,
+} from '@/domain/password/Password'
 import { useContainer } from '@/plugins/container'
 import { useRecentPasswordActivity } from '@/composables/useRecentPasswordActivity'
 import { translateEventType } from '@/utils/eventTypeLabel'
