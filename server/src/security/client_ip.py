@@ -124,7 +124,7 @@ def _resolve(request: _HasClientAndHeaders, trusted_proxies: Container[str], hop
         return peer, not forgotten_proxy
     if hops <= 0 or len(entries) < hops:
         return peer, False
-    return entries[-hops], _parse_ip(entries[-hops]) is not None
+    return entries[-hops], _is_own_address(entries[: len(entries) - hops], entries[-hops])
 
 
 def _is_forgotten_proxy(peer: str, entries: list[str]) -> bool:
@@ -137,6 +137,16 @@ def _is_forgotten_proxy(peer: str, entries: list[str]) -> bool:
         return False
     address = _parse_ip(peer)
     return address is not None and address.is_private
+
+
+def _is_own_address(further: list[str], entry: str) -> bool:
+    """Whether the trusted entry is the client's own address.
+
+    A private one that forwards someone else is a proxy the hop count left out:
+    every client behind it would share its address.
+    """
+    address = _parse_ip(entry)
+    return address is not None and not (address.is_private and bool(further))
 
 
 def _warn_if_proxy_is_untrusted(peer: str, forgotten_proxy: bool) -> None:

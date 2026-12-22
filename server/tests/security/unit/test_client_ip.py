@@ -180,8 +180,16 @@ def test_given_no_sign_of_a_forgotten_proxy_when_resolving_should_not_warn(
         ("10.0.0.1", "203.0.113.5", "203.0.113.5"),
         ("93.184.216.34", None, "93.184.216.34"),
         ("93.184.216.34", "198.51.100.1", "93.184.216.34"),
+        ("10.0.0.1", "192.168.1.20", "192.168.1.20"),
+        ("10.0.0.1", "198.51.100.1, 93.184.216.34", "93.184.216.34"),
     ],
-    ids=["through a trusted proxy", "direct", "direct, forging the header"],
+    ids=[
+        "through a trusted proxy",
+        "direct",
+        "direct, forging the header",
+        "private client through a trusted proxy",
+        "through a trusted proxy, forging the header",
+    ],
 )
 def test_given_an_address_of_its_own_when_resolving_a_distinct_ip_should_return_it(peer, xff, expected):
     request = _request(peer=peer, xff=xff)
@@ -198,6 +206,7 @@ def test_given_an_address_of_its_own_when_resolving_a_distinct_ip_should_return_
         ("10.0.0.1", "203.0.113.5", 0),
         ("10.0.0.1", "not-an-address", 1),
         ("192.168.1.4", "203.0.113.5", 1),
+        ("10.0.0.1", "203.0.113.5, 172.17.0.1", 1),
     ],
     ids=[
         "no peer",
@@ -206,6 +215,7 @@ def test_given_an_address_of_its_own_when_resolving_a_distinct_ip_should_return_
         "no hop read",
         "forwarded entry that is no address",
         "proxy left out of the trusted list",
+        "one proxy more than the hops count",
     ],
 )
 def test_given_an_address_shared_by_many_clients_when_resolving_a_distinct_ip_should_return_none(peer, xff, hops):
