@@ -44,7 +44,7 @@ class GetExtensionPairingUseCase(TracedUseCase):
             seconds_left=max(0, int((pairing.expires_at - now).total_seconds())),
             access_lifetime_seconds=int(pairing.token_lifetime(configured, command.viewer_ip).total_seconds()),
             other_address_access_lifetime_seconds=int(other_address_token_lifetime(configured).total_seconds()),
-            created_from_ip=pairing.created_from_ip,
+            created_from_ip=pairing.created_from_comparable_ip,
             from_viewer_address=pairing.comes_from(command.viewer_ip),
             is_resolved=pairing.is_resolved(),
         )

@@ -14,3 +14,5 @@ class StartExtensionPairingCommand:
     code_challenge_method: str
     device_name: str
     created_from_ip: str | None = None
+    # None when the address is a fallback many clients share, such as a proxy's own.
+    created_from_comparable_ip: str | None = None

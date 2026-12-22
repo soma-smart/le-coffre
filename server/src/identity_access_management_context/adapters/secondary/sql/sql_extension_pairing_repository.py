@@ -31,6 +31,7 @@ class SqlExtensionPairingRepository(SQLBaseRepository, ExtensionPairingRepositor
             denied_at=to_naive_utc(pairing.denied_at),
             consumed_at=to_naive_utc(pairing.consumed_at),
             created_from_ip=pairing.created_from_ip,
+            created_from_comparable_ip=pairing.created_from_comparable_ip,
             approved_from_ip=pairing.approved_from_ip,
             other_address_confirmed=pairing.other_address_confirmed,
         )
@@ -132,6 +133,7 @@ class SqlExtensionPairingRepository(SQLBaseRepository, ExtensionPairingRepositor
             denied_at=as_utc(table.denied_at),
             consumed_at=as_utc(table.consumed_at),
             created_from_ip=table.created_from_ip,
+            created_from_comparable_ip=table.created_from_comparable_ip,
             approved_from_ip=table.approved_from_ip,
             other_address_confirmed=table.other_address_confirmed,
         )

@@ -151,6 +151,7 @@ def _start(start_use_case, verifier: PkceVerifier, device_name="Chrome on macOS"
             code_challenge_method="S256",
             device_name=device_name,
             created_from_ip=PAIRING_IP,
+            created_from_comparable_ip=PAIRING_IP,
         )
     )
 
@@ -881,6 +882,28 @@ def _approve(approve_use_case, started, user, approved_from_ip=OTHER_IP, confirm
 
 
 class TestApprovalFromAnotherAddress:
+    def test_a_request_whose_address_cannot_be_compared_keeps_it_for_the_audit(
+        self, start_use_case, get_use_case, approve_use_case, admin_event_repository, user
+    ):
+        started = start_use_case.execute(
+            StartExtensionPairingCommand(
+                code_challenge=PkceVerifier.generate().challenge().value,
+                code_challenge_method="S256",
+                device_name="Chrome on macOS",
+                created_from_ip=PAIRING_IP,
+                created_from_comparable_ip=None,
+            )
+        )
+
+        details = get_use_case.execute(
+            GetExtensionPairingCommand(user_code=started.user_code, requesting_user=user, viewer_ip=PAIRING_IP)
+        )
+        _approve(approve_use_case, started, user, approved_from_ip=PAIRING_IP)
+
+        assert (details.created_from_ip, details.from_viewer_address) == (None, False)
+        (entry,) = admin_event_repository.events
+        assert entry["event_data"]["created_from_ip"] == PAIRING_IP
+
     def test_the_approval_page_tells_a_request_from_another_address_and_its_short_access(
         self, start_use_case, get_use_case, user
     ):

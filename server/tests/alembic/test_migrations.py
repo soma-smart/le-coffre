@@ -1317,6 +1317,8 @@ def test_pairing_approval_address_migration_adds_its_columns(alembic_config, tem
     engine.dispose()
 
     assert columns["approved_from_ip"]["nullable"] is True
+    # Pairings in flight at the upgrade have no comparable address: approving them needs the confirmation.
+    assert columns["created_from_comparable_ip"]["nullable"] is True
     # Pairings in flight at the upgrade were approved without the confirmation.
     assert columns["other_address_confirmed"]["nullable"] is False
     assert columns["other_address_confirmed"]["default"] is not None

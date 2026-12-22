@@ -61,6 +61,8 @@ class ExtensionPairing:
     denied_at: datetime | None = None
     consumed_at: datetime | None = None
     created_from_ip: str | None = None
+    # The address compared with the approver's, None when it cannot tell this client apart.
+    created_from_comparable_ip: str | None = None
     approved_from_ip: str | None = None
     other_address_confirmed: bool = False
 
@@ -73,6 +75,7 @@ class ExtensionPairing:
         lifetime: timedelta,
         now: datetime,
         created_from_ip: str | None = None,
+        created_from_comparable_ip: str | None = None,
     ) -> "ExtensionPairing":
         return cls(
             id=uuid4(),
@@ -82,6 +85,7 @@ class ExtensionPairing:
             created_at=now,
             expires_at=now + lifetime,
             created_from_ip=created_from_ip,
+            created_from_comparable_ip=created_from_comparable_ip,
         )
 
     def is_expired(self, now: datetime) -> bool:
@@ -102,7 +106,7 @@ class ExtensionPairing:
 
     def comes_from(self, ip: str | None) -> bool:
         """Whether this pairing was started from `ip`. An unknown address never matches."""
-        return self.created_from_ip is not None and ip is not None and self.created_from_ip == ip
+        return self.created_from_comparable_ip is not None and ip is not None and self.created_from_comparable_ip == ip
 
     def approve(
         self, user_id: UUID, now: datetime, approved_from_ip: str | None, other_address_confirmed: bool = False

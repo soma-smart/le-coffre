@@ -17,6 +17,7 @@ def _pairing(verifier=None, lifetime=FIVE_MINUTES, now=NOW, device_name="Chrome 
         lifetime=lifetime,
         now=now,
         created_from_ip="203.0.113.5",
+        created_from_comparable_ip="203.0.113.5",
     )
 
 
@@ -30,6 +31,7 @@ class TestPersistence:
         assert found.id == stored.id
         assert found.device_name == "Chrome on macOS"
         assert found.created_from_ip == "203.0.113.5"
+        assert found.created_from_comparable_ip == "203.0.113.5"
 
     def test_should_find_nothing_when_the_user_code_is_unknown(self, sql_extension_pairing_repository):
         sql_extension_pairing_repository.add(_pairing())
