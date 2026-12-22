@@ -107,6 +107,12 @@
       "years2": "2 ans",
       "years3": "3 ans",
       "custom": "Personnalisé…"
+    },
+    "incomingShare": {
+      "header": "Retirer ce partage ?",
+      "message": "Retirer « {password} » du groupe {group} ? Ses membres n'y auront plus accès par ce groupe. Seuls ses propriétaires pourront le partager à nouveau.",
+      "accept": "Retirer",
+      "success": "Partage retiré"
     }
   },
   "auth": {
@@ -682,7 +688,7 @@
       "backToList": "Retour à la liste",
       "viewSharingAccess": "Voir les accès de partage",
       "manageSharing": "Gérer le partage",
-      "viewSharingAccessTooltip": "Voir qui a accès à ce mot de passe",
+      "viewSharingAccessTooltip": "Voir qui a accès à ce mot de passe, ou retirer un partage reçu",
       "oneTimeLink": "Lien à usage unique",
       "onlyOwnerCanCreateLink": "Seul un propriétaire peut créer un lien à usage unique",
       "createOneTimeLink": "Créer un lien à usage unique",
@@ -692,7 +698,8 @@
       "deleteConfirmHeader": "Confirmer la suppression",
       "deletedSummary": "Supprimé",
       "deletedDetail": "Mot de passe supprimé avec succès",
-      "deleteFailedDetail": "Échec de la suppression du mot de passe"
+      "deleteFailedDetail": "Échec de la suppression du mot de passe",
+      "removeIncomingShare": "Retirer ce partage de votre coffre"
     },
     "passwordGroupListPane": {
       "title": "Groupes",
@@ -925,6 +932,8 @@
       "changeDurationTooltip": "Modifier la durée de cet accès",
       "revokeAccessAria": "Révoquer l'accès",
       "revokeAccessTooltip": "Retirer l'accès du groupe",
+      "removeIncomingShareButton": "Retirer",
+      "removeIncomingShareTooltip": "Retirer ce partage de votre groupe",
       "cancelButton": "Annuler",
       "saveButton": "Enregistrer",
       "closeButton": "Fermer",

@@ -107,6 +107,12 @@
       "years2": "2 years",
       "years3": "3 years",
       "custom": "Custom…"
+    },
+    "incomingShare": {
+      "header": "Remove this share?",
+      "message": "Remove “{password}” from the group {group}? Its members will no longer reach it through this group. Only its owners can share it again.",
+      "accept": "Remove",
+      "success": "Share removed"
     }
   },
   "auth": {
@@ -682,7 +688,7 @@
       "backToList": "Back to list",
       "viewSharingAccess": "View sharing access",
       "manageSharing": "Manage sharing",
-      "viewSharingAccessTooltip": "View who has access to this password",
+      "viewSharingAccessTooltip": "View who has access to this password, or remove a share you received",
       "oneTimeLink": "One-time link",
       "onlyOwnerCanCreateLink": "Only an owner can create a one-time link",
       "createOneTimeLink": "Create a one-time link",
@@ -692,7 +698,8 @@
       "deleteConfirmHeader": "Confirm Deletion",
       "deletedSummary": "Deleted",
       "deletedDetail": "Password deleted successfully",
-      "deleteFailedDetail": "Failed to delete password"
+      "deleteFailedDetail": "Failed to delete password",
+      "removeIncomingShare": "Remove this share from your vault"
     },
     "passwordGroupListPane": {
       "title": "Groups",
@@ -925,6 +932,8 @@
       "changeDurationTooltip": "Change how long this access lasts",
       "revokeAccessAria": "Revoke access",
       "revokeAccessTooltip": "Remove group access",
+      "removeIncomingShareButton": "Remove",
+      "removeIncomingShareTooltip": "Remove this share from your group",
       "cancelButton": "Cancel",
       "saveButton": "Save",
       "closeButton": "Close",

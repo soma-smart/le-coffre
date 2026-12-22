@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   accessibleGroupIdsFor,
   eventSeverity,
+  removableIncomingShareGroupIds,
   folderLabelOf,
   folderNamesOf,
   humanizeEventType,
@@ -275,5 +276,38 @@ describe('passwordSubtitle', () => {
   it('returns an empty string when there is nothing to show', () => {
     const password = makePassword({ folder: 'default', login: null })
     expect(passwordSubtitle(password)).toBe('')
+  })
+})
+
+describe('removableIncomingShareGroupIds', () => {
+  const received: Password = {
+    id: 'pwd-1',
+    name: 'Shared',
+    folder: 'default',
+    groupId: 'owner-group',
+    createdAt: '2024-01-01T00:00:00Z',
+    lastUpdatedAt: '2024-01-01T00:00:00Z',
+    canRead: true,
+    canWrite: false,
+    login: null,
+    url: null,
+    accessibleGroupIds: ['owner-group', 'my-group', 'team-i-only-join'],
+    accessExpiresAt: null,
+  }
+  const ownsMyGroup = (groupId: string) => groupId === 'my-group'
+
+  it('keeps the receiving groups the viewer owns, never the owning group', () => {
+    expect(removableIncomingShareGroupIds(received, ownsMyGroup)).toEqual(['my-group'])
+  })
+
+  it('keeps them for a plain member of the owning group, who cannot manage its shares', () => {
+    expect(removableIncomingShareGroupIds({ ...received, canWrite: true }, ownsMyGroup)).toEqual([
+      'my-group',
+    ])
+  })
+
+  it('is empty for the owners of the owning group, who manage shares from the sharing dialog', () => {
+    const ownsBoth = (groupId: string) => groupId === 'my-group' || groupId === 'owner-group'
+    expect(removableIncomingShareGroupIds(received, ownsBoth)).toEqual([])
   })
 })

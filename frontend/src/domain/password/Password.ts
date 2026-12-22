@@ -176,6 +176,19 @@ export function isPasswordStale(password: Password, now: Date = new Date()): boo
 }
 
 /**
+ * The groups a share reached this viewer through and that they may drop: the
+ * ones they own, never the owning group. Empty for the owners of the owning
+ * group, who manage every share from the sharing dialog.
+ */
+export function removableIncomingShareGroupIds(
+  password: Password,
+  ownsGroup: (groupId: string) => boolean,
+): string[] {
+  if (ownsGroup(password.groupId)) return []
+  return password.accessibleGroupIds.filter((id) => id !== password.groupId && ownsGroup(id))
+}
+
+/**
  * Every password has an owning `groupId`, and optionally an explicit list of
  * groups it's been shared with. When the list is empty the owning group is
  * the only group that can see the password — callers that want "every group

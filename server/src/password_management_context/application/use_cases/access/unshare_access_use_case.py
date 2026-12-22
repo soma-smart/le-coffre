@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 
 
 class UnshareAccessUseCase(TracedUseCase):
+    """Withdraws a share, at the request of the password's owners or of the receiving group's."""
+
     def __init__(
         self,
         password_repository: PasswordRepository,
@@ -69,8 +71,15 @@ class UnshareAccessUseCase(TracedUseCase):
         if not owner_group_id:
             raise PasswordAccessDeniedError(command.owner_id, command.password_id)
 
-        # Check if the requester owns the group that owns the password
-        if not self.group_access_gateway.is_principal_owner_of_group(command.owner_id, owner_group_id):
+        # The password's owners may withdraw any share; an owner of the receiving
+        # group may drop the one that reached it, since it was never asked for.
+        if not (
+            self.group_access_gateway.is_principal_owner_of_group(command.owner_id, owner_group_id)
+            or (
+                command.group_id in all_permissions
+                and self.group_access_gateway.is_principal_owner_of_group(command.owner_id, command.group_id)
+            )
+        ):
             raise UserNotOwnerOfGroupError(command.owner_id, owner_group_id)
 
         # Cannot unshare with the owner group
