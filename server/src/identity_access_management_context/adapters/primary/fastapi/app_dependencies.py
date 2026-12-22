@@ -724,6 +724,7 @@ def get_add_user_to_group_usecase(
     group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
+    one_time_link_revocation_gateway: OneTimeLinkRevocationGateway = Depends(get_one_time_link_revocation_gateway),
 ):
     return AddUserToGroupUseCase(
         user_repository,
@@ -731,6 +732,7 @@ def get_add_user_to_group_usecase(
         group_member_repository,
         event_publisher,
         group_event_repository,
+        one_time_link_revocation_gateway,
     )
 
 

@@ -295,6 +295,9 @@ class DeleteUserUseCase(TracedUseCase):
         event_data = {"group_id": str(group.id), "user_id": str(new_owner_id)}
         events: list[DomainEvent] = []
         if not self.group_member_repository.is_member(group.id, new_owner_id):
+            # Joining may give back access to a password: a link that died with that access
+            # must be revoked while it is still unreadable.
+            self._revoke_links_before_joining(new_owner_id)
             # Straight in as owner: add_member overwrites the role of a membership created meanwhile,
             # and must never lower it.
             self.group_member_repository.add_member(group.id, new_owner_id, is_owner=True)
@@ -308,6 +311,12 @@ class DeleteUserUseCase(TracedUseCase):
         # Its subscriber emails the new owner.
         events.append(OwnerAddedToGroupEvent(group_id=group.id, user_id=new_owner_id, added_by_user_id=admin_id))
         self._record_group_events(events, admin_id, event_data)
+
+    def _revoke_links_before_joining(self, user_id: UUID) -> None:
+        try:
+            self._one_time_link_revocation_gateway.revoke_unreadable_for_user(user_id)
+        except Exception:
+            logger.exception("Could not revoke one-time links before a hand-over", extra={"user_id": str(user_id)})
 
     def _record_group_event(self, event: DomainEvent, actor_id: UUID, event_data: dict) -> None:
         self._record_group_events([event], actor_id, event_data)

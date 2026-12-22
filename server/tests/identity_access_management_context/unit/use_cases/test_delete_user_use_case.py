@@ -849,6 +849,34 @@ def test_given_a_hand_over_to_a_non_member_when_deleting_the_user_then_the_group
     ]
 
 
+def test_given_a_hand_over_to_a_non_member_when_deleting_the_user_then_their_dead_links_are_revoked_first(
+    use_case,
+    leaver_with_used_team,
+    user_repository,
+    group_member_repository,
+    one_time_link_revocation_gateway,
+    monkeypatch,
+):
+    """Joining may give back access to a password; a link that died with that access must stay dead."""
+    user_id, team_id = leaver_with_used_team
+    carol = _colleague(user_repository)
+    member_when_revoked = []
+    revoke = one_time_link_revocation_gateway.revoke_unreadable_for_user
+
+    def spy(principal_id):
+        if principal_id == carol:
+            member_when_revoked.append(group_member_repository.is_member(team_id, carol))
+        return revoke(principal_id)
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_unreadable_for_user", spy)
+
+    use_case.execute(
+        DeleteUserCommand(user_id=user_id, requesting_user=ADMIN, group_decisions={team_id: HandOverGroup(carol)})
+    )
+
+    assert member_when_revoked == [False]
+
+
 def test_given_the_history_fails_when_handing_over_to_a_non_member_then_the_new_owner_is_still_notified(
     use_case, leaver_with_used_team, user_repository, domain_event_publisher, group_event_repository, monkeypatch
 ):

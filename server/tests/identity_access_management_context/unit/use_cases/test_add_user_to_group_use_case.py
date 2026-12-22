@@ -28,6 +28,7 @@ def use_case(
     group_member_repository: FakeGroupMemberRepository,
     event_publisher,
     group_event_repository,
+    one_time_link_revocation_gateway,
 ):
     return AddUserToGroupUseCase(
         user_repository=user_repository,
@@ -35,6 +36,7 @@ def use_case(
         group_member_repository=group_member_repository,
         event_publisher=event_publisher,
         group_event_repository=group_event_repository,
+        one_time_link_revocation_gateway=one_time_link_revocation_gateway,
     )
 
 
@@ -351,3 +353,54 @@ def test_given_a_service_account_when_adding_it_to_a_group_then_it_is_refused(
         use_case.execute(AddUserToGroupCommand(requester_id=owner_id, group_id=group_id, user_id=account.id))
 
     assert not group_member_repository.is_member(group_id, account.id)
+
+
+def _team_with_owner_and_newcomer(user_repository, group_repository, group_member_repository):
+    owner = User(id=uuid4(), username="owner", email="owner@example.com", name="Owner")
+    newcomer = User(id=uuid4(), username="newcomer", email="newcomer@example.com", name="Newcomer")
+    user_repository.save(owner)
+    user_repository.save(newcomer)
+    group = Group(id=uuid4(), name="Team", is_personal=False)
+    group_repository.save_group(group)
+    group_member_repository.add_member(group.id, owner.id, is_owner=True)
+    return AddUserToGroupCommand(requester_id=owner.id, group_id=group.id, user_id=newcomer.id)
+
+
+def test_given_a_newcomer_when_adding_them_then_their_dead_links_are_revoked_before_they_join(
+    use_case,
+    user_repository,
+    group_repository,
+    group_member_repository,
+    one_time_link_revocation_gateway,
+    monkeypatch,
+):
+    """Joining may give back access to a password; a link that died with that access must stay dead."""
+    command = _team_with_owner_and_newcomer(user_repository, group_repository, group_member_repository)
+    member_when_revoked = []
+    revoke = one_time_link_revocation_gateway.revoke_unreadable_for_user
+
+    def spy(user_id):
+        member_when_revoked.append(group_member_repository.is_member(command.group_id, user_id))
+        return revoke(user_id)
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_unreadable_for_user", spy)
+
+    use_case.execute(command)
+
+    assert one_time_link_revocation_gateway.unreadable_revoked_for == [command.user_id]
+    assert member_when_revoked == [False]
+
+
+def test_given_the_link_revocation_fails_when_adding_a_newcomer_then_they_still_join(
+    use_case, user_repository, group_repository, group_member_repository, one_time_link_revocation_gateway, monkeypatch
+):
+    command = _team_with_owner_and_newcomer(user_repository, group_repository, group_member_repository)
+
+    def unavailable(user_id):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(one_time_link_revocation_gateway, "revoke_unreadable_for_user", unavailable)
+
+    use_case.execute(command)
+
+    assert group_member_repository.is_member(command.group_id, command.user_id)
