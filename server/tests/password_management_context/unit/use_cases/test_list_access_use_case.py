@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -260,3 +260,10 @@ def test_given_an_administrator_among_the_recipients_when_listing_access_then_ev
     )
 
     assert {group.group_id for group in response.group_accesses} == {OWNER_GROUP_ID, SHARED_GROUP_ID, OTHER_GROUP_ID}
+
+
+def test_given_an_administrator_outside_every_group_when_listing_access_then_it_is_refused(
+    use_case: ListAccessUseCase, shared_twice: Password
+):
+    with pytest.raises(PasswordAccessDeniedError):
+        use_case.execute(ListAccessCommand(requesting_user=_user(uuid4(), "admin"), password_id=shared_twice.id))

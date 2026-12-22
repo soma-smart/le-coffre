@@ -30,9 +30,9 @@ class ListAccessUseCase(TracedUseCase):
     may *read* the password must not use this list as-is. That is what
     PasswordGroupAccess.grants_read is for.
 
-    The owner group and administrators see every access. A recipient of a share sees the
-    owners of the owner group, whom to ask, and its own groups: not the other
-    shares nor the owner group's members.
+    The owner group, and administrators who can read the password, see every
+    access. A recipient of a share sees the owners of the owner group, whom to
+    ask, and its own groups: not the other shares nor the owner group's members.
     """
 
     def __init__(
