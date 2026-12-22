@@ -43,6 +43,7 @@ from password_management_context.application.services import (
     OneTimeLinkAuditAssembler,
     PasswordOwnershipService,
     PasswordReadAccessService,
+    UnreadableOneTimeLinkSweeper,
 )
 from password_management_context.application.use_cases import (
     ConsumeOneTimeLinkUseCase,
@@ -226,6 +227,20 @@ def get_delete_password_usecase(
     )
 
 
+def get_password_read_access_service(
+    password_permissions_repository: PasswordPermissionsRepository = Depends(get_password_permissions_repository),
+    group_access_gateway: GroupAccessGateway = Depends(get_group_access_gateway),
+) -> PasswordReadAccessService:
+    return PasswordReadAccessService(password_permissions_repository, group_access_gateway)
+
+
+def get_one_time_link_sweeper(
+    one_time_link_repository: OneTimeLinkRepository = Depends(get_one_time_link_repository),
+    password_read_access_service: PasswordReadAccessService = Depends(get_password_read_access_service),
+) -> UnreadableOneTimeLinkSweeper:
+    return UnreadableOneTimeLinkSweeper(one_time_link_repository, password_read_access_service)
+
+
 def get_share_access_usecase(
     password_repository: PasswordRepository = Depends(get_password_repository),
     password_permissions_repository: PasswordPermissionsRepository = Depends(get_password_permissions_repository),
@@ -233,6 +248,7 @@ def get_share_access_usecase(
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     password_event_repository: PasswordEventRepository = Depends(get_password_event_repository),
     time_gateway: TimeGateway = Depends(get_time_gateway),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
     return ShareAccessUseCase(
         password_repository,
@@ -241,6 +257,7 @@ def get_share_access_usecase(
         event_publisher,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -251,6 +268,7 @@ def get_update_share_expiration_usecase(
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     password_event_repository: PasswordEventRepository = Depends(get_password_event_repository),
     time_gateway: TimeGateway = Depends(get_time_gateway),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
     return UpdateShareExpirationUseCase(
         password_repository,
@@ -259,6 +277,7 @@ def get_update_share_expiration_usecase(
         event_publisher,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -268,6 +287,8 @@ def get_unshare_access_usecase(
     group_access_gateway: GroupAccessGateway = Depends(get_group_access_gateway),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     password_event_repository: PasswordEventRepository = Depends(get_password_event_repository),
+    time_gateway: TimeGateway = Depends(get_time_gateway),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
     return UnshareAccessUseCase(
         password_repository,
@@ -275,6 +296,8 @@ def get_unshare_access_usecase(
         group_access_gateway,
         event_publisher,
         password_event_repository,
+        time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -333,24 +356,19 @@ def get_password_ownership_service(
     )
 
 
-def get_password_read_access_service(
-    password_permissions_repository: PasswordPermissionsRepository = Depends(get_password_permissions_repository),
-    group_access_gateway: GroupAccessGateway = Depends(get_group_access_gateway),
-) -> PasswordReadAccessService:
-    return PasswordReadAccessService(password_permissions_repository, group_access_gateway)
-
-
 def get_create_one_time_link_usecase(
     one_time_link_repository: OneTimeLinkRepository = Depends(get_one_time_link_repository),
     ownership_service: PasswordOwnershipService = Depends(get_password_ownership_service),
     password_event_repository: PasswordEventRepository = Depends(get_password_event_repository),
     time_gateway: TimeGateway = Depends(get_time_gateway),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
     return CreateOneTimeLinkUseCase(
         one_time_link_repository,
         ownership_service,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -362,6 +380,7 @@ def get_consume_one_time_link_usecase(
     password_event_repository: PasswordEventRepository = Depends(get_password_event_repository),
     time_gateway: TimeGateway = Depends(get_time_gateway),
     password_read_access_service: PasswordReadAccessService = Depends(get_password_read_access_service),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
     return ConsumeOneTimeLinkUseCase(
         one_time_link_repository,
@@ -371,6 +390,7 @@ def get_consume_one_time_link_usecase(
         password_event_repository,
         time_gateway,
         password_read_access_service,
+        one_time_link_sweeper,
     )
 
 
@@ -378,8 +398,9 @@ def get_list_one_time_links_usecase(
     one_time_link_repository: OneTimeLinkRepository = Depends(get_one_time_link_repository),
     ownership_service: PasswordOwnershipService = Depends(get_password_ownership_service),
     time_gateway: TimeGateway = Depends(get_time_gateway),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
-    return ListOneTimeLinksUseCase(one_time_link_repository, ownership_service, time_gateway)
+    return ListOneTimeLinksUseCase(one_time_link_repository, ownership_service, time_gateway, one_time_link_sweeper)
 
 
 def get_revoke_one_time_link_usecase(
@@ -408,8 +429,11 @@ def get_list_one_time_links_for_admin_usecase(
     one_time_link_repository: OneTimeLinkRepository = Depends(get_one_time_link_repository),
     audit_assembler: OneTimeLinkAuditAssembler = Depends(get_one_time_link_audit_assembler),
     time_gateway: TimeGateway = Depends(get_time_gateway),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
-    return ListOneTimeLinksForAdminUseCase(one_time_link_repository, audit_assembler, time_gateway)
+    return ListOneTimeLinksForAdminUseCase(
+        one_time_link_repository, audit_assembler, time_gateway, one_time_link_sweeper
+    )
 
 
 def get_list_my_one_time_links_usecase(
@@ -417,9 +441,10 @@ def get_list_my_one_time_links_usecase(
     audit_assembler: OneTimeLinkAuditAssembler = Depends(get_one_time_link_audit_assembler),
     time_gateway: TimeGateway = Depends(get_time_gateway),
     password_read_access_service: PasswordReadAccessService = Depends(get_password_read_access_service),
+    one_time_link_sweeper: UnreadableOneTimeLinkSweeper = Depends(get_one_time_link_sweeper),
 ):
     return ListMyOneTimeLinksUseCase(
-        one_time_link_repository, audit_assembler, time_gateway, password_read_access_service
+        one_time_link_repository, audit_assembler, time_gateway, password_read_access_service, one_time_link_sweeper
     )
 
 

@@ -90,3 +90,10 @@ def password_read_access_service(password_permissions_repository, group_access_g
     from password_management_context.application.services import PasswordReadAccessService
 
     return PasswordReadAccessService(password_permissions_repository, group_access_gateway)
+
+
+@pytest.fixture
+def one_time_link_sweeper(one_time_link_repository, password_read_access_service):
+    from password_management_context.application.services import UnreadableOneTimeLinkSweeper
+
+    return UnreadableOneTimeLinkSweeper(one_time_link_repository, password_read_access_service)

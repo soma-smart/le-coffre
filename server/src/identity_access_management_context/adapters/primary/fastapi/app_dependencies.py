@@ -133,7 +133,7 @@ from password_management_context.adapters.secondary import (
     SqlPasswordPermissionsRepository,
     SqlPasswordRepository,
 )
-from password_management_context.application.services import PasswordReadAccessService
+from password_management_context.application.services import PasswordReadAccessService, UnreadableOneTimeLinkSweeper
 from password_management_context.application.use_cases import (
     CountGroupPasswordsUseCase,
     IsGroupUsedUseCase,
@@ -243,7 +243,9 @@ def get_one_time_link_revocation_gateway(
         ),
     )
     revoke_unreadable_use_case = RevokeUnreadableOneTimeLinksForCreatorUseCase(
-        one_time_link_repository, read_access_service, time_gateway
+        one_time_link_repository,
+        UnreadableOneTimeLinkSweeper(one_time_link_repository, read_access_service),
+        time_gateway,
     )
     revocation_api = OneTimeLinkRevocationApi(one_time_link_repository, time_gateway, revoke_unreadable_use_case)
     return PrivateApiOneTimeLinkRevocationGateway(revocation_api)
@@ -722,6 +724,7 @@ def get_add_user_to_group_usecase(
     group_member_repository: GroupMemberRepository = Depends(get_group_member_repository),
     event_publisher: DomainEventPublisher = Depends(get_event_publisher),
     group_event_repository: GroupEventRepository = Depends(get_group_event_repository),
+    one_time_link_revocation_gateway: OneTimeLinkRevocationGateway = Depends(get_one_time_link_revocation_gateway),
 ):
     return AddUserToGroupUseCase(
         user_repository,
@@ -729,6 +732,7 @@ def get_add_user_to_group_usecase(
         group_member_repository,
         event_publisher,
         group_event_repository,
+        one_time_link_revocation_gateway,
     )
 
 

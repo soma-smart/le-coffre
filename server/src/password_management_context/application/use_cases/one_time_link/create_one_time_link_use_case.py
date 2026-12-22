@@ -9,6 +9,7 @@ from password_management_context.application.responses import CreatedOneTimeLink
 from password_management_context.application.services import (
     PasswordEventStorageService,
     PasswordOwnershipService,
+    UnreadableOneTimeLinkSweeper,
 )
 from password_management_context.domain.entities import OneTimeLink
 from password_management_context.domain.entities.one_time_link import (
@@ -39,11 +40,13 @@ class CreateOneTimeLinkUseCase(TracedUseCase):
         ownership_service: PasswordOwnershipService,
         password_event_repository: PasswordEventRepository,
         time_gateway: TimeGateway,
+        one_time_link_sweeper: UnreadableOneTimeLinkSweeper,
     ):
         self.one_time_link_repository = one_time_link_repository
         self.ownership_service = ownership_service
         self.password_event_repository = password_event_repository
         self.time_gateway = time_gateway
+        self.one_time_link_sweeper = one_time_link_sweeper
 
     def execute(self, command: CreateOneTimeLinkCommand) -> CreatedOneTimeLinkResponse:
         self.ownership_service.ensure_principal_owns_password(command.requesting_principal_id, command.password_id)
@@ -58,7 +61,9 @@ class CreateOneTimeLinkUseCase(TracedUseCase):
 
         # Checked against active links only: read, revoked and expired ones have
         # released their slot, so an owner who keeps sharing over time is never
-        # blocked. Only genuinely outstanding grants count against the cap.
+        # blocked. Only genuinely outstanding grants count against the cap, so links
+        # whose creator lost access are swept out of it first.
+        self.one_time_link_sweeper.sweep_password(command.password_id, now)
         active_count = self.one_time_link_repository.count_active_for_password(command.password_id, now)
         if active_count >= MAX_ACTIVE_LINKS_PER_PASSWORD:
             raise TooManyActiveOneTimeLinksError(active_count, MAX_ACTIVE_LINKS_PER_PASSWORD)
