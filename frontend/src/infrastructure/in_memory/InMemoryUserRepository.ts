@@ -73,10 +73,10 @@ export class InMemoryUserRepository implements UserRepository {
     return this.current
   }
 
-  async get(userId: string): Promise<User> {
+  async get(userId: string): Promise<SearchUser> {
     const user = this.storage.get(userId)
     if (!user) throw new UserNotFoundError(userId)
-    return user
+    return toSearchUser(user)
   }
 
   async list(): Promise<User[]> {
@@ -92,7 +92,7 @@ export class InMemoryUserRepository implements UserRepository {
           u.name.toLowerCase().includes(needle) ||
           u.username.toLowerCase().includes(needle),
       )
-      .map((u) => ({ id: u.id, username: u.username, name: u.name, email: u.email }))
+      .map(toSearchUser)
   }
 
   async create(input: CreateUserInput): Promise<string> {
@@ -186,4 +186,8 @@ function randomUuid(): string {
     return crypto.randomUUID()
   }
   return `test-${Math.random().toString(36).slice(2)}`
+}
+
+function toSearchUser(user: User): SearchUser {
+  return { id: user.id, username: user.username, name: user.name, email: user.email }
 }

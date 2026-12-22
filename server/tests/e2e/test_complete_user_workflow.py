@@ -14,6 +14,13 @@ This test covers the entire user management system in one comprehensive workflow
 """
 
 
+def _roles(admin_client, user_id: str) -> list[str]:
+    """Roles are listed to administrators only, by the user list."""
+    users = admin_client.get("/api/users")
+    assert users.status_code == 200, users.text
+    return next(user["roles"] for user in users.json() if user["id"] == user_id)
+
+
 def test_complete_user_workflow(
     authenticated_admin_client,
     sso_user_factory,
@@ -197,17 +204,14 @@ def test_complete_user_workflow(
     assert get_user_response.status_code == 200
     user_data = get_user_response.json()
     assert user_data["id"] == regular_user_id
-    assert "admin" not in user_data.get("roles", [])
+    assert "admin" not in _roles(authenticated_admin_client, regular_user_id)
 
     # Step 5.3: Admin promotes user to admin
     promote_response = authenticated_admin_client.post(f"/api/users/{regular_user_id}/promote-admin")
     assert promote_response.status_code == 204, f"Promotion should succeed: {promote_response.text}"
 
     # Step 5.4: Verify user now has admin role
-    get_promoted_user = authenticated_admin_client.get(f"/api/users/{regular_user_id}")
-    assert get_promoted_user.status_code == 200
-    promoted_user_data = get_promoted_user.json()
-    assert "admin" in promoted_user_data.get("roles", [])
+    assert "admin" in _roles(authenticated_admin_client, regular_user_id)
 
     # Step 5.5: Promote already-admin user returns 400
     promote_again_response = authenticated_admin_client.post(f"/api/users/{regular_user_id}/promote-admin")
@@ -239,7 +243,7 @@ def test_complete_user_workflow(
     final_user_data = final_check.json()
     assert final_user_data["username"] == "regular"
     assert final_user_data["email"] == "regular@example.com"
-    assert "admin" in final_user_data["roles"]
+    assert "admin" in _roles(authenticated_admin_client, regular_user_id)
 
     # =========================================================================
     # PHASE 6: PROMOTED ADMIN CAN PROMOTE OTHERS
@@ -250,18 +254,14 @@ def test_complete_user_workflow(
     user1_id = user1["user_id"]
     user1_client = user1["client"]
 
-    get_user1_response = authenticated_admin_client.get(f"/api/users/{user1_id}")
-    assert get_user1_response.status_code == 200
-    assert "admin" not in get_user1_response.json().get("roles", [])
+    assert "admin" not in _roles(authenticated_admin_client, user1_id)
 
     # Step 6.2: Admin promotes user1 to admin
     promote_user1_response = authenticated_admin_client.post(f"/api/users/{user1_id}/promote-admin")
     assert promote_user1_response.status_code == 204, f"Admin should promote user1: {promote_user1_response.text}"
 
     # Step 6.3: Verify user1 has admin role in database
-    get_promoted_user1 = authenticated_admin_client.get(f"/api/users/{user1_id}")
-    assert get_promoted_user1.status_code == 200
-    assert "admin" in get_promoted_user1.json().get("roles", [])
+    assert "admin" in _roles(authenticated_admin_client, user1_id)
 
     # Step 6.4: User1 refreshes token to get updated roles
     refresh_response = user1_client.post("/api/auth/refresh-token")
@@ -279,9 +279,7 @@ def test_complete_user_workflow(
     user2_id = user2["user_id"]
     user2_client = user2["client"]
 
-    get_user2_response = authenticated_admin_client.get(f"/api/users/{user2_id}")
-    assert get_user2_response.status_code == 200
-    assert "admin" not in get_user2_response.json().get("roles", [])
+    assert "admin" not in _roles(authenticated_admin_client, user2_id)
 
     # Step 6.7: User1 (promoted admin) promotes user2 to admin
     promote_user2_response = user1_client.post(f"/api/users/{user2_id}/promote-admin")
@@ -290,9 +288,7 @@ def test_complete_user_workflow(
     )
 
     # Step 6.8: Verify user2 has admin role
-    get_promoted_user2 = authenticated_admin_client.get(f"/api/users/{user2_id}")
-    assert get_promoted_user2.status_code == 200
-    assert "admin" in get_promoted_user2.json().get("roles", [])
+    assert "admin" in _roles(authenticated_admin_client, user2_id)
 
     # Step 6.9: User2 refreshes token to get updated roles
     refresh_user2_response = user2_client.post("/api/auth/refresh-token")

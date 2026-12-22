@@ -59,7 +59,9 @@ def list_password_events(
     Retrieve the event history for a specific password.
 
     Admins can list events for any password. Owners and members can list events
-    for passwords they have access to through their groups.
+    for passwords they have access to through their groups: the owner group sees
+    the whole history, a group the password is shared with sees the shares of its
+    own groups and its own actions.
 
     - **password_id**: The ID of the password
     - **event_type**: Optional filter by event types

@@ -6,7 +6,7 @@ from .csrf_routes import router as csrf_router
 from .csrf_tokens import CsrfTokenManager
 from .rate_limit_middleware import RateLimitMiddleware
 from .rate_limiter import InMemoryRateLimiter, RateLimitResult
-from .security_headers_middleware import SecurityHeadersMiddleware
+from .security_headers_middleware import SecurityHeadersMiddleware, apply_security_headers
 
 __all__ = [
     "BearerReadOnlyMiddleware",
@@ -17,4 +17,5 @@ __all__ = [
     "RateLimitResult",
     "RateLimitMiddleware",
     "SecurityHeadersMiddleware",
+    "apply_security_headers",
 ]

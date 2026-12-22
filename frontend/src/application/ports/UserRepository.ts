@@ -39,7 +39,8 @@ export interface ListUserPasswordEventsFilters {
 export interface UserRepository {
   /** null when no authenticated user is available (e.g. 401 after logout). */
   getCurrent(): Promise<User | null>
-  get(userId: string): Promise<User>
+  /** Anyone may look a user up: the result is a search result, without roles. */
+  get(userId: string): Promise<SearchUser>
   list(): Promise<User[]>
   /** `query` is expected to be at least 3 characters; matches id/name/username. */
   search(query: string): Promise<SearchUser[]>

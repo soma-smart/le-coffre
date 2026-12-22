@@ -113,6 +113,7 @@ from security import (
     InMemoryRateLimiter,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
+    apply_security_headers,
     csrf_router,
 )
 from security.client_ip import TrustedProxies
@@ -440,7 +441,6 @@ app = FastAPI(lifespan=lifespan, root_path="/api")
 
 
 # Add CSRF protection middleware
-app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(CsrfMiddleware)
 app.add_middleware(BearerReadOnlyMiddleware)
 app.add_middleware(RequestIdMiddleware)
@@ -454,8 +454,9 @@ _otel_providers = setup_monitoring(app)
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.error("Unhandled exception on %s %s", request.method, request.url.path, exc_info=exc)
-    return replay_cookie_revocations(
-        request, JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    return apply_security_headers(
+        request,
+        replay_cookie_revocations(request, JSONResponse(status_code=500, content={"detail": "Internal server error"})),
     )
 
 
@@ -498,6 +499,10 @@ async def readiness_gate(request: Request, call_next):
             return JSONResponse(status_code=503, content={"detail": "Service unavailable: database migrations failed"})
         return JSONResponse(status_code=503, content={"detail": "Service starting: database migrations in progress"})
     return await call_next(request)
+
+
+# Added last, so it wraps every other middleware: their early answers carry the headers too.
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 # Liveness probe: process is alive and event loop is responsive.
