@@ -7,7 +7,7 @@ which also shortens it. Pairings in flight at the upgrade have no address, and
 count as approved from another address.
 
 Revision ID: 909b091c5c9a
-Revises: e448bca31aa3
+Revises: ce889535e0ed
 Create Date: 2026-12-17 14:06:41.911207
 
 """
@@ -20,7 +20,7 @@ import sqlmodel
 
 # revision identifiers, used by Alembic.
 revision: str = '909b091c5c9a'
-down_revision: Union[str, Sequence[str], None] = 'e448bca31aa3'
+down_revision: Union[str, Sequence[str], None] = 'ce889535e0ed'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

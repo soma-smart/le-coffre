@@ -75,3 +75,15 @@ export class TooManyPasswordAttemptsError extends UserDomainError {
     this.name = 'TooManyPasswordAttemptsError'
   }
 }
+
+/**
+ * The decisions sent with a deletion no longer match the groups it leaves
+ * without owner: one appeared or changed since the preview was loaded, or a
+ * failed attempt already applied some. Reading the preview again resolves it.
+ */
+export class UserDeletionOutdatedError extends UserDomainError {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UserDeletionOutdatedError'
+  }
+}

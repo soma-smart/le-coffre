@@ -370,6 +370,30 @@ export type CsrfTokenResponse = {
 };
 
 /**
+ * DeleteGroupDecision
+ */
+export type DeleteGroupDecision = {
+    /**
+     * Group Id
+     */
+    group_id: string;
+    /**
+     * Action
+     */
+    action: 'delete';
+};
+
+/**
+ * DeleteUserRequest
+ */
+export type DeleteUserRequest = {
+    /**
+     * Groups
+     */
+    groups?: Array<HandOverGroupDecision | DeleteGroupDecision>;
+};
+
+/**
  * DemoteOwnerToMemberResponse
  */
 export type DemoteOwnerToMemberResponse = {
@@ -838,6 +862,24 @@ export type HttpValidationError = {
 };
 
 /**
+ * HandOverGroupDecision
+ */
+export type HandOverGroupDecision = {
+    /**
+     * Group Id
+     */
+    group_id: string;
+    /**
+     * Action
+     */
+    action: 'hand_over';
+    /**
+     * New Owner Id
+     */
+    new_owner_id: string;
+};
+
+/**
  * IsSsoConfigSetResponse
  *
  * Response indicating if SSO is configured.
@@ -1161,6 +1203,28 @@ export type OneTimeLinkSummary = {
      * Set when the link was revoked automatically, not by someone.
      */
     revocation_reason?: OneTimeLinkRevocationReason | null;
+};
+
+/**
+ * OrphanedGroupPreviewResponse
+ */
+export type OrphanedGroupPreviewResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Owned Password Count
+     */
+    owned_password_count: number;
+    /**
+     * Shared Password Count
+     */
+    shared_password_count: number;
 };
 
 /**
@@ -1743,6 +1807,20 @@ export type UserAccessItem = {
      * Expires At
      */
     expires_at?: string | null;
+};
+
+/**
+ * UserDeletionPreviewResponse
+ */
+export type UserDeletionPreviewResponse = {
+    /**
+     * Personal Password Count
+     */
+    personal_password_count: number;
+    /**
+     * Groups
+     */
+    groups: Array<OrphanedGroupPreviewResponse>;
 };
 
 /**
@@ -2719,7 +2797,10 @@ export type SearchUsersUsersSearchGetResponses = {
 export type SearchUsersUsersSearchGetResponse = SearchUsersUsersSearchGetResponses[keyof SearchUsersUsersSearchGetResponses];
 
 export type DeleteUserUsersUserIdDeleteData = {
-    body?: never;
+    /**
+     * Request
+     */
+    body?: DeleteUserRequest | null;
     path: {
         /**
          * User Id
@@ -2878,6 +2959,36 @@ export type PromoteUserToAdminUsersUserIdPromoteAdminPostResponses = {
 };
 
 export type PromoteUserToAdminUsersUserIdPromoteAdminPostResponse = PromoteUserToAdminUsersUserIdPromoteAdminPostResponses[keyof PromoteUserToAdminUsersUserIdPromoteAdminPostResponses];
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/users/{user_id}/deletion-preview';
+};
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetError = GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors[keyof GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors];
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: UserDeletionPreviewResponse;
+};
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponse = GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses[keyof GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses];
 
 export type AdminLoginAuthLoginPostData = {
     body: AdminLoginRequest;
