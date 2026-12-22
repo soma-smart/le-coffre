@@ -25,7 +25,14 @@ class FakeExtensionPairingRepository:
                 return replace(pairing)
         return None
 
-    def approve(self, pairing_id: UUID, user_id: UUID, now: datetime) -> bool:
+    def approve(
+        self,
+        pairing_id: UUID,
+        user_id: UUID,
+        now: datetime,
+        approved_from_ip: str | None = None,
+        other_address_confirmed: bool = False,
+    ) -> bool:
         # Mirrors the SQL conditional UPDATE: only a pairing that is still
         # pending in the STORE, whatever the caller's copy says, can change.
         pairing = self._still_pending(pairing_id, now)
@@ -33,6 +40,8 @@ class FakeExtensionPairingRepository:
             return False
         pairing.approved_at = now
         pairing.approved_by_user_id = user_id
+        pairing.approved_from_ip = approved_from_ip
+        pairing.other_address_confirmed = other_address_confirmed
         return True
 
     def deny(self, pairing_id: UUID, now: datetime) -> bool:

@@ -437,6 +437,15 @@ class ExtensionPairingAlreadyResolvedError(ExtensionDomainError):
         super().__init__("This pairing request is invalid or has expired")
 
 
+class ExtensionPairingFromAnotherAddressError(ExtensionDomainError):
+    """Raised when a pairing started from another address is approved without saying so."""
+
+    def __init__(self):
+        super().__init__(
+            "This request comes from another address than yours. Confirm that you started it on another machine."
+        )
+
+
 class ExtensionPairingNotApprovedError(ExtensionDomainError):
     def __init__(self):
         super().__init__("This pairing request has not been approved yet")

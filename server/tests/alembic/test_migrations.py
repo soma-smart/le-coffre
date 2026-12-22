@@ -1303,3 +1303,22 @@ def test_deleted_groups_purge_removes_their_passwords_and_shares_and_keeps_the_r
     assert share_holders == set(), "the orphan's share and the one a gone group held are both removed"
     assert links == set()
     assert history == {orphan}
+
+
+PAIRING_APPROVAL_ADDRESS_REVISION = "909b091c5c9a"
+
+
+def test_pairing_approval_address_migration_adds_its_columns(alembic_config, temp_database):
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, PAIRING_APPROVAL_ADDRESS_REVISION)
+
+    engine = create_engine(database_url)
+    columns = {column["name"]: column for column in sqlalchemy.inspect(engine).get_columns("ExtensionPairing")}
+    engine.dispose()
+
+    assert columns["approved_from_ip"]["nullable"] is True
+    # Pairings in flight at the upgrade have no comparable address: approving them needs the confirmation.
+    assert columns["created_from_comparable_ip"]["nullable"] is True
+    # Pairings in flight at the upgrade were approved without the confirmation.
+    assert columns["other_address_confirmed"]["nullable"] is False
+    assert columns["other_address_confirmed"]["default"] is not None
