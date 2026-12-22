@@ -1233,3 +1233,92 @@ def test_idle_clock_migration_dates_every_service_account_token_at_the_upgrade(a
     assert len(service_account_dates) == 2
     assert all(before <= d <= datetime.now(UTC).replace(tzinfo=None) for d in service_account_dates)
     assert [d for kind, d in dates if kind == "user"] == ["2026-11-30 08:00:00"]
+
+
+DELETED_GROUPS_PURGE_REVISION = "ce889535e0ed"
+"""Revision removing the passwords whose owner group no longer exists."""
+
+
+def test_deleted_groups_purge_removes_their_passwords_and_shares_and_keeps_the_rest(alembic_config, temp_database):
+    database_url, _ = temp_database
+    team, gone_group, other_gone_group = uuid4().hex, uuid4().hex, uuid4().hex
+    orphan, kept, shared_with_gone = uuid4().hex, uuid4().hex, uuid4().hex
+
+    command.upgrade(alembic_config, IDLE_CLOCK_REVISION)
+    engine = create_engine(database_url)
+    with engine.begin() as conn:
+        conn.execute(text("""INSERT INTO "Group" (id, name, is_personal) VALUES (:id, 'Team', 0)"""), {"id": team})
+        for password_id, owner in ((orphan, gone_group), (kept, team), (shared_with_gone, team)):
+            conn.execute(
+                text(
+                    """INSERT INTO "Password" (id, name, encrypted_value, folder) VALUES (:id, 'p', 'e', 'default')"""
+                ),
+                {"id": password_id},
+            )
+            conn.execute(
+                text(
+                    """INSERT INTO "Ownership" (id, group_id, resource_id, resource_type) VALUES (:id, :g, :p, 'Password')"""
+                ),
+                {"id": uuid4().hex, "g": owner, "p": password_id},
+            )
+        for group_id, password_id in ((team, orphan), (other_gone_group, shared_with_gone)):
+            conn.execute(
+                text(
+                    """INSERT INTO "Permission" (id, group_id, resource_id, permission) VALUES (:id, :g, :p, 'READ')"""
+                ),
+                {"id": uuid4().hex, "g": group_id, "p": password_id},
+            )
+        conn.execute(
+            text(
+                """INSERT INTO "OneTimeLink" (id, password_id, token_hash, created_by_principal_id, created_at, expires_at)
+                VALUES (:id, :p, 'hash', :creator, '2026-12-01 00:00:00', '2026-12-02 00:00:00')"""
+            ),
+            {"id": uuid4().hex, "p": orphan, "creator": uuid4().hex},
+        )
+        conn.execute(
+            text(
+                """INSERT INTO "PasswordEvent" (event_id, event_type, occurred_on, password_id, actor_principal_id, event_data)
+                VALUES (:id, 'PasswordCreatedEvent', '2026-12-01 00:00:00', :p, :actor, '{}')"""
+            ),
+            {"id": uuid4().hex, "p": orphan, "actor": uuid4().hex},
+        )
+    engine.dispose()
+
+    command.upgrade(alembic_config, DELETED_GROUPS_PURGE_REVISION)
+    engine = create_engine(database_url)
+    with engine.connect() as conn:
+
+        def column(query: str) -> set[str]:
+            return {row[0] for row in conn.execute(text(query))}
+
+        passwords = column('SELECT id FROM "Password"')
+        owners = column('SELECT group_id FROM "Ownership"')
+        share_holders = column('SELECT group_id FROM "Permission"')
+        links = column('SELECT password_id FROM "OneTimeLink"')
+        history = column('SELECT password_id FROM "PasswordEvent"')
+    engine.dispose()
+
+    assert passwords == {kept, shared_with_gone}
+    assert owners == {team}
+    assert share_holders == set(), "the orphan's share and the one a gone group held are both removed"
+    assert links == set()
+    assert history == {orphan}
+
+
+PAIRING_APPROVAL_ADDRESS_REVISION = "909b091c5c9a"
+
+
+def test_pairing_approval_address_migration_adds_its_columns(alembic_config, temp_database):
+    database_url, _ = temp_database
+    command.upgrade(alembic_config, PAIRING_APPROVAL_ADDRESS_REVISION)
+
+    engine = create_engine(database_url)
+    columns = {column["name"]: column for column in sqlalchemy.inspect(engine).get_columns("ExtensionPairing")}
+    engine.dispose()
+
+    assert columns["approved_from_ip"]["nullable"] is True
+    # Pairings in flight at the upgrade have no comparable address: approving them needs the confirmation.
+    assert columns["created_from_comparable_ip"]["nullable"] is True
+    # Pairings in flight at the upgrade were approved without the confirmation.
+    assert columns["other_address_confirmed"]["nullable"] is False
+    assert columns["other_address_confirmed"]["default"] is not None

@@ -7,3 +7,6 @@ from shared_kernel.domain.entities import ValidatedUser
 class ApproveExtensionPairingCommand:
     user_code: str
     requesting_user: ValidatedUser
+    approved_from_ip: str | None
+    other_address_confirmed: bool = False
+    """The approver said they started the pairing on another machine."""

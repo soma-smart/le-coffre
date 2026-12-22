@@ -1,6 +1,12 @@
 import logging
 from urllib.parse import parse_qs, urlparse
 
+import httpx
+import pytest
+
+from identity_access_management_context.adapters.primary.fastapi.routes.sso import get_sso_url_route
+from tests.e2e.conftest import authenticate_sso_user, create_sso_user_in_provider, sso_callback
+
 
 def _extract_sso_url(response) -> str:
     data = response.json()
@@ -29,6 +35,15 @@ def test_sso_callback_with_mismatched_state_is_rejected(e2e_client, configured_s
     e2e_client.get("/api/auth/sso/url")  # sets the sso_state cookie
 
     response = e2e_client.get("/api/auth/sso/callback?code=anything&state=forged-state")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid SSO state"
+
+
+def test_sso_callback_with_a_non_ascii_state_is_rejected(e2e_client, configured_sso):
+    e2e_client.get("/api/auth/sso/url")  # sets the sso_state cookie
+
+    response = e2e_client.get("/api/auth/sso/callback?code=anything&state=%C3%A9")
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid SSO state"
@@ -143,3 +158,85 @@ def test_given_an_invalid_state_when_calling_callback_should_revoke_the_sso_stat
     assert response.status_code == 400
     assert "sso_state=" in " ".join(response.headers.get_list("set-cookie"))
     assert e2e_client.cookies.get("sso_state") is None
+
+
+def test_a_first_sso_login_with_an_email_the_provider_did_not_verify_creates_no_account(
+    client_factory, authenticated_admin_client, configured_sso
+):
+    unverified = create_sso_user_in_provider(configured_sso, "eve@example.com", "Eve Doe", email_verified=False)
+
+    refused = sso_callback(client_factory(), unverified)
+
+    assert refused.status_code == 403, refused.text
+    assert "has not verified the email" in refused.json()["detail"]
+    assert authenticated_admin_client.get("/api/users/search", params={"q": "Eve Doe"}).json() == []
+
+
+def test_a_first_sso_login_with_a_verified_email_creates_the_account(client_factory, configured_sso):
+    verified = create_sso_user_in_provider(configured_sso, "ann@example.com", "Ann Doe", email_verified=True)
+
+    signed_in = authenticate_sso_user(client_factory(), configured_sso, verified)
+
+    assert signed_in["email"] == "ann@example.com"
+
+
+def _code_for(sso_url: str, sso_user) -> str:
+    authorized = httpx.post(sso_url, data={"sub": sso_user["sub"]}, follow_redirects=False)
+    return parse_qs(urlparse(authorized.headers["location"]).query)["code"][0]
+
+
+def test_a_code_issued_to_one_browser_does_not_sign_in_another(client_factory, configured_sso):
+    ann = create_sso_user_in_provider(configured_sso, "ann@example.com", "Ann Doe", email_verified=True)
+    first_browser, second_browser = client_factory(), client_factory()
+    code = _code_for(_extract_sso_url(first_browser.get("/api/auth/sso/url")), ann)
+    own_url = _extract_sso_url(second_browser.get("/api/auth/sso/url"))
+    own_state = parse_qs(urlparse(own_url).query)["state"][0]
+
+    response = second_browser.get(f"/api/auth/sso/callback?code={code}&state={own_state}")
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "SSO authentication failed"
+    assert second_browser.cookies.get("access_token") is None
+
+
+@pytest.mark.parametrize("cookie", ["sso_code_verifier", "sso_nonce"])
+def test_given_a_login_cookie_missing_when_calling_callback_should_refuse_and_log_it(
+    e2e_client, configured_sso, caplog, cookie
+):
+    url_response = e2e_client.get("/api/auth/sso/url")
+    state = parse_qs(urlparse(_extract_sso_url(url_response)).query)["state"][0]
+    e2e_client.cookies.delete(cookie)
+
+    with caplog.at_level(logging.WARNING, logger=_SSO_CALLBACK_LOGGER):
+        response = e2e_client.get(f"/api/auth/sso/callback?code=anything&state={state}")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid SSO state"
+    assert f"{cookie} cookie missing" in caplog.text
+
+
+def test_a_rejected_callback_revokes_every_login_cookie(e2e_client, configured_sso):
+    e2e_client.get("/api/auth/sso/url")
+
+    e2e_client.get("/api/auth/sso/callback?code=anything&state=forged-state")
+
+    assert [e2e_client.cookies.get(name) for name in ("sso_state", "sso_code_verifier", "sso_nonce")] == [None] * 3
+
+
+def test_a_callback_refused_for_its_redirect_uri_revokes_every_login_cookie(e2e_client, configured_sso):
+    e2e_client.get("/api/auth/sso/url")
+
+    response = e2e_client.get("/api/auth/sso/callback?code=anything&state=s&redirect_uri=http://127.0.0.1:9876/cb")
+
+    assert response.status_code == 400
+    assert [e2e_client.cookies.get(name) for name in ("sso_state", "sso_code_verifier", "sso_nonce")] == [None] * 3
+
+
+def test_over_https_the_login_cookies_can_only_come_from_this_host(e2e_client, configured_sso, monkeypatch):
+    monkeypatch.setattr(get_sso_url_route, "get_cookie_secure_setting", lambda: True)
+
+    set_cookies = e2e_client.get("/api/auth/sso/url").headers.get_list("set-cookie")
+
+    for name in ("sso_state", "sso_code_verifier", "sso_nonce"):
+        (cookie,) = [header for header in set_cookies if header.startswith(f"__Host-{name}=")]
+        assert "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie

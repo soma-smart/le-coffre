@@ -58,6 +58,14 @@ export class ExtensionServerError extends ExtensionDomainError {
   }
 }
 
+/** The request comes from another address and the approval did not confirm it. */
+export class PairingFromAnotherAddressError extends ExtensionDomainError {
+  constructor(detail?: string) {
+    super(detail ?? 'This request comes from another address than yours')
+    this.name = 'PairingFromAnotherAddressError'
+  }
+}
+
 /** The account already holds the maximum number of connected extensions. */
 export class TooManyConnectedExtensionsError extends ExtensionDomainError {
   constructor(detail?: string) {

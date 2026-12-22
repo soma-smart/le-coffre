@@ -18,6 +18,7 @@ from .get_service_account_me_command import GetServiceAccountMeCommand
 from .get_sso_authorize_url_command import GetSsoAuthorizeUrlCommand
 from .get_statistic_for_admin_command import GetStatisticForAdminCommand
 from .get_user_command import GetUserCommand
+from .get_user_deletion_preview_command import GetUserDeletionPreviewCommand
 from .get_user_me_command import GetUserMeCommand
 from .is_sso_config_set_command import IsSsoConfigSetCommand
 from .list_extension_tokens_command import ListExtensionTokensCommand
@@ -45,6 +46,7 @@ from .update_user_password_command import UpdateUserPasswordCommand
 from .validate_user_token_command import ValidateUserTokenCommand
 
 __all__ = [
+    "GetUserDeletionPreviewCommand",
     "ApproveExtensionPairingCommand",
     "DenyExtensionPairingCommand",
     "ExchangeExtensionPairingCommand",

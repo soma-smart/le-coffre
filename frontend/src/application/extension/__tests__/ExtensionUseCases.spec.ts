@@ -24,7 +24,9 @@ function pairing(overrides: Partial<Parameters<InMemoryExtensionGateway['seedPai
     expiresAt: new Date(NOW.getTime() + 300_000),
     secondsLeft: 300,
     accessLifetimeSeconds: 30 * 86400,
+    otherAddressAccessLifetimeSeconds: 86400,
     createdFromIp: '203.0.113.5',
+    fromViewerAddress: true,
     isResolved: false,
     ...overrides,
   }
@@ -92,10 +94,26 @@ describe('ApprovePairingUseCase', () => {
   it('should approve the pairing it was given', async () => {
     const gateway = new InMemoryExtensionGateway().seedPairing(pairing())
 
-    await new ApprovePairingUseCase(gateway).execute({ userCode: 'K7QM-3XR9' })
+    await new ApprovePairingUseCase(gateway).execute({
+      userCode: 'K7QM-3XR9',
+      confirmOtherAddress: false,
+    })
 
     expect(gateway.approved).toEqual(['K7QM-3XR9'])
     expect(gateway.denied).toEqual([])
+  })
+
+  it('should pass on the confirmation of a request from another address', async () => {
+    const gateway = new InMemoryExtensionGateway().seedPairing(
+      pairing({ fromViewerAddress: false }),
+    )
+
+    await new ApprovePairingUseCase(gateway).execute({
+      userCode: 'K7QM-3XR9',
+      confirmOtherAddress: true,
+    })
+
+    expect(gateway.otherAddressConfirmations).toEqual([true])
   })
 })
 

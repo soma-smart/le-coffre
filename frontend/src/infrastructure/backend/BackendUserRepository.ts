@@ -1,6 +1,7 @@
 import {
   createUserUsersPost,
   deleteUserUsersUserIdDelete,
+  getUserDeletionPreviewUsersUserIdDeletionPreviewGet,
   getUserMeUsersMeGet,
   getUserUsersUserIdGet,
   listPasswordEventsByActorAdminUsersUserIdPasswordEventsGet,
@@ -11,11 +12,13 @@ import {
   updateUserUsersUserIdPut,
 } from '@/client/sdk.gen'
 import type {
+  DeleteUserRequest,
   GetUserMeResponse,
   GetUserResponse,
   ListUserResponse,
   PasswordEventByActorResponseItem,
   SearchUserResponse,
+  UserDeletionPreviewResponse,
 } from '@/client/types.gen'
 import type {
   CreateUserInput,
@@ -24,10 +27,17 @@ import type {
   UpdateUserPasswordInput,
   UserRepository,
 } from '@/application/ports/UserRepository'
-import type { SearchUser, User, UserPasswordEvent } from '@/domain/user/User'
+import type {
+  OrphanedGroupDecision,
+  SearchUser,
+  User,
+  UserDeletionPreview,
+  UserPasswordEvent,
+} from '@/domain/user/User'
 import {
   IncorrectOldPasswordError,
   TooManyPasswordAttemptsError,
+  UserDeletionOutdatedError,
   UserDomainError,
   UserNotFoundError,
 } from '@/domain/user/errors'
@@ -114,8 +124,25 @@ export class BackendUserRepository implements UserRepository {
     this.throwIfError(response.error, response.response?.status)
   }
 
-  async delete(userId: string): Promise<void> {
-    const response = await deleteUserUsersUserIdDelete({ path: { user_id: userId } })
+  async getDeletionPreview(userId: string): Promise<UserDeletionPreview> {
+    const response = await getUserDeletionPreviewUsersUserIdDeletionPreviewGet({
+      path: { user_id: userId },
+    })
+    this.throwIfError(response.error, response.response?.status, userId)
+    if (!response.data) throw new UserDomainError('Empty deletion preview response')
+    return toUserDeletionPreview(response.data)
+  }
+
+  async delete(userId: string, decisions: OrphanedGroupDecision[] = []): Promise<void> {
+    const response = await deleteUserUsersUserIdDelete({
+      path: { user_id: userId },
+      body: toDeleteUserRequest(decisions),
+    })
+    if (response.response?.status === 409) {
+      throw new UserDeletionOutdatedError(
+        extractDetail(response.error) ?? 'Some groups need a decision',
+      )
+    }
     this.throwIfError(response.error, response.response?.status, userId)
   }
 
@@ -203,6 +230,28 @@ function toUserPasswordEvent(dto: PasswordEventByActorResponseItem): UserPasswor
     passwordId: dto.password_id,
     actorPrincipalId: dto.actor_principal_id,
     eventData: out,
+  }
+}
+
+function toUserDeletionPreview(dto: UserDeletionPreviewResponse): UserDeletionPreview {
+  return {
+    personalPasswordCount: dto.personal_password_count,
+    groups: dto.groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      ownedPasswordCount: group.owned_password_count,
+      sharedPasswordCount: group.shared_password_count,
+    })),
+  }
+}
+
+function toDeleteUserRequest(decisions: OrphanedGroupDecision[]): DeleteUserRequest {
+  return {
+    groups: decisions.map((decision) =>
+      decision.action === 'hand_over'
+        ? { group_id: decision.groupId, action: 'hand_over', new_owner_id: decision.newOwnerId }
+        : { group_id: decision.groupId, action: 'delete' },
+    ),
   }
 }
 

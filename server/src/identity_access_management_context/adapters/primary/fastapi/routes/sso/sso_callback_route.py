@@ -14,7 +14,7 @@ from identity_access_management_context.adapters.primary.fastapi.app_dependencie
     get_sso_login_usecase,
 )
 from identity_access_management_context.adapters.primary.fastapi.routes.sso.get_sso_url_route import (
-    SSO_STATE_COOKIE,
+    sso_login_cookie_names,
 )
 from identity_access_management_context.application.commands.sso_login_command import (
     SsoLoginCommand,
@@ -24,6 +24,7 @@ from identity_access_management_context.domain.exceptions import (
     EmailAlreadyUsedException,
     IdentityAccessManagementDomainError,
     InvalidSsoCodeException,
+    SsoEmailNotVerifiedException,
     SsoEncryptionUnavailableError,
 )
 from shared_kernel.adapters.primary.cookie_revocation import revoke_cookie
@@ -40,16 +41,19 @@ REDIRECT_URI_OVERRIDE_DETAIL = (
 
 
 def _revoke_sso_state(request: Request, response: Response) -> None:
-    revoke_cookie(request, response, SSO_STATE_COOKIE, secure=get_cookie_secure_setting(), samesite="lax")
+    for key in sso_login_cookie_names():
+        revoke_cookie(request, response, key, secure=get_cookie_secure_setting(), samesite="lax")
 
 
-def _state_rejection_reason(state: str | None, expected_state: str | None) -> str | None:
+def _state_rejection_reason(request: Request, state: str | None) -> str | None:
     """Why the CSRF state check failed, or None when it passed."""
     if not state:
         return "state query parameter missing"
-    if not expected_state:
-        return "sso_state cookie missing — the client must reuse one cookie jar across /auth/sso/url and this callback"
-    if not secrets.compare_digest(state, expected_state):
+    for key in sso_login_cookie_names():
+        if not request.cookies.get(key):
+            return f"{key} cookie missing: the client must reuse one cookie jar across /auth/sso/url and this callback"
+    state_cookie, _, _ = sso_login_cookie_names()
+    if not secrets.compare_digest(state.encode(), request.cookies[state_cookie].encode()):
         return "state mismatch"
     return None
 
@@ -91,6 +95,13 @@ async def sso_callback(
 
     Returns user information and sets HTTP-only secure cookies with JWT tokens.
 
+    The state must match the cookie set by `/auth/sso/url`; the PKCE verifier and
+    nonce cookies set there go with the code exchange, and the ID token must carry
+    that nonce. Otherwise the answer is 400.
+
+    A first login creates the account, and answers 403 when the provider has not
+    verified the email: false, or absent at a provider that lists the claim.
+
     Browser only: the provider always redirects to the vault's own callback page.
     Non-browser clients (CLI, scripts) pair through `/extension/device/register`.
     """
@@ -100,10 +111,10 @@ async def sso_callback(
         # client still sending it learns where to go instead of seeing an
         # opaque `invalid_grant` from the provider.
         logger.warning("Rejecting SSO callback: redirect_uri override is no longer supported")
+        _revoke_sso_state(request, response)
         raise HTTPException(status_code=400, detail=REDIRECT_URI_OVERRIDE_DETAIL)
 
-    expected_state = request.cookies.get(SSO_STATE_COOKIE)
-    rejection_reason = _state_rejection_reason(state, expected_state)
+    rejection_reason = _state_rejection_reason(request, state)
     if rejection_reason:
         # The body stays generic so a forged state learns nothing. The reason goes
         # to the log only, and never carries the state itself — it is a CSRF token.
@@ -115,7 +126,12 @@ async def sso_callback(
     _revoke_sso_state(request, response)
 
     try:
-        command = SsoLoginCommand(code=code)
+        _, verifier_cookie, nonce_cookie = sso_login_cookie_names()
+        command = SsoLoginCommand(
+            code=code,
+            code_verifier=request.cookies[verifier_cookie],
+            nonce=request.cookies[nonce_cookie],
+        )
         result = await usecase.execute(command)
 
         # Set JWT tokens in HTTP-only cookies (not accessible by JavaScript)
@@ -160,6 +176,10 @@ async def sso_callback(
         )
     except InvalidSsoCodeException as e:
         raise HTTPException(status_code=400, detail="SSO authentication failed") from e
+    except SsoEmailNotVerifiedException as e:
+        raise HTTPException(
+            status_code=403, detail=f"{e}. Verify it with the provider, or ask an administrator."
+        ) from e
     except EmailAlreadyUsedException as e:
         raise HTTPException(status_code=409, detail=f"{e}. Ask an administrator.") from e
     except SsoEncryptionUnavailableError as e:

@@ -16,6 +16,8 @@ export class InMemoryExtensionGateway implements ExtensionGateway {
 
   /** Records what was approved and denied, so tests can assert on the effect. */
   readonly approved: string[] = []
+  /** Whether each approval above confirmed a request from another address. */
+  readonly otherAddressConfirmations: boolean[] = []
   readonly denied: string[] = []
   readonly disconnected: string[] = []
   /** Users whose extensions an administrator disconnected. */
@@ -58,9 +60,10 @@ export class InMemoryExtensionGateway implements ExtensionGateway {
     return pairing
   }
 
-  async approvePairing(userCode: string): Promise<void> {
+  async approvePairing(userCode: string, confirmOtherAddress: boolean): Promise<void> {
     this.throwIfFailing()
     this.approved.push(userCode)
+    this.otherAddressConfirmations.push(confirmOtherAddress)
   }
 
   async denyPairing(userCode: string): Promise<void> {

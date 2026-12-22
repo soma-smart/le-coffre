@@ -22,6 +22,8 @@ from .fakes import (
     FakeExtensionPairingRepository,
     FakeGroupEventRepository,
     FakeGroupMemberRepository,
+    FakeGroupPasswordCountGateway,
+    FakeGroupPasswordsPurgeGateway,
     FakeGroupRepository,
     FakeGroupUsageGateway,
     FakeLoginLockoutGateway,
@@ -137,6 +139,16 @@ def one_time_link_revocation_gateway():
 
 
 @pytest.fixture
+def group_passwords_purge_gateway():
+    return FakeGroupPasswordsPurgeGateway()
+
+
+@pytest.fixture
+def group_password_count_gateway():
+    return FakeGroupPasswordCountGateway()
+
+
+@pytest.fixture
 def group_usage_gateway():
     return FakeGroupUsageGateway()
 
@@ -176,13 +188,16 @@ def event_publisher():
     return FakeDomainEventPublisher()
 
 
-def create_sso_user_from_provider(email: str, display_name: str, sso_user_id: str, sso_provider: str) -> SsoUserInfo:
+def create_sso_user_from_provider(
+    email: str, display_name: str, sso_user_id: str, sso_provider: str, email_verified: bool | None = None
+) -> SsoUserInfo:
     """Helper to create SSO user data as returned from provider"""
     return SsoUserInfo(
         email=email,
         display_name=display_name,
         sso_user_id=sso_user_id,
         sso_provider=sso_provider,
+        email_verified=email_verified,
     )
 
 
