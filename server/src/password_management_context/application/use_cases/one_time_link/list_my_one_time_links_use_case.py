@@ -1,6 +1,5 @@
 from dataclasses import replace
 from datetime import datetime
-from uuid import UUID
 
 from password_management_context.application.commands import ListMyOneTimeLinksCommand
 from password_management_context.application.gateways import OneTimeLinkRepository
@@ -8,7 +7,12 @@ from password_management_context.application.responses import (
     ListOneTimeLinkAuditResponse,
     OneTimeLinkAuditItemResponse,
 )
-from password_management_context.application.services import OneTimeLinkAuditAssembler, PasswordReadAccessService
+from password_management_context.application.services import (
+    OneTimeLinkAuditAssembler,
+    PasswordReadAccessService,
+    UnreadableOneTimeLinkSweeper,
+)
+from password_management_context.domain.entities import OneTimeLink
 from password_management_context.domain.value_objects import OneTimeLinkRevocationReason
 from shared_kernel.application.gateways import TimeGateway
 from shared_kernel.application.tracing import TracedUseCase
@@ -33,34 +37,40 @@ class ListMyOneTimeLinksUseCase(TracedUseCase):
         audit_assembler: OneTimeLinkAuditAssembler,
         time_gateway: TimeGateway,
         password_read_access_service: PasswordReadAccessService,
+        one_time_link_sweeper: UnreadableOneTimeLinkSweeper,
     ):
         self.one_time_link_repository = one_time_link_repository
         self.audit_assembler = audit_assembler
         self.time_gateway = time_gateway
         self.password_read_access_service = password_read_access_service
+        self.one_time_link_sweeper = one_time_link_sweeper
 
     def execute(self, command: ListMyOneTimeLinksCommand) -> ListOneTimeLinkAuditResponse:
+        principal_id = command.requesting_principal_id
         now = self.time_gateway.get_current_time()
-        links = self.one_time_link_repository.list_for_creator(
-            command.requesting_principal_id, now, command.include_inactive, limit=MAX_AUDITED_LINKS
-        )
-        total = self.one_time_link_repository.count_for_creator(
-            command.requesting_principal_id, now, command.include_inactive
-        )
+        live = self.one_time_link_repository.list_for_creator(principal_id, now, include_inactive=False, limit=None)
+        links = self._page(command, now)
 
+        # One access check serves both purposes: a lapsed share fires nothing, so
+        # its live links are found dead here, and names are hidden on the same answer.
+        live_password_ids = {link.password_id for link in live}
+        readable = self.password_read_access_service.readable_among(
+            principal_id, live_password_ids | {link.password_id for link in links}, now
+        )
+        if self.one_time_link_sweeper.revoke_unreadable(principal_id, live_password_ids, readable, now):
+            links = self._page(command, now)
+
+        total = self.one_time_link_repository.count_for_creator(principal_id, now, command.include_inactive)
         items = self.audit_assembler.assemble(links, with_issuers=False)
         return ListOneTimeLinkAuditResponse(
-            links=self._hide_names_out_of_reach(items, command.requesting_principal_id, now),
+            links=[item if item.password_id in readable else self._out_of_reach(item) for item in items],
             total=total,
         )
 
-    def _hide_names_out_of_reach(
-        self, items: list[OneTimeLinkAuditItemResponse], principal_id: UUID, now: datetime
-    ) -> list[OneTimeLinkAuditItemResponse]:
-        readable = self.password_read_access_service.readable_among(
-            principal_id, (item.password_id for item in items), now
+    def _page(self, command: ListMyOneTimeLinksCommand, now: datetime) -> list[OneTimeLink]:
+        return self.one_time_link_repository.list_for_creator(
+            command.requesting_principal_id, now, command.include_inactive, limit=MAX_AUDITED_LINKS
         )
-        return [item if item.password_id in readable else self._out_of_reach(item) for item in items]
 
     @staticmethod
     def _out_of_reach(item: OneTimeLinkAuditItemResponse) -> OneTimeLinkAuditItemResponse:

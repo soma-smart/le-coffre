@@ -59,6 +59,8 @@ Visit <http://localhost> and you're done
 
 > Run the backend in UTC, as the Docker images and the Helm chart do by default. On a server in another timezone, history entries recorded by earlier versions show shifted by its offset.
 
+> With SSO, a first login creates an account only if the provider says it verified the email. On Keycloak, tick **Email verified** on users created in the admin console, and turn on **Trust Email** on an LDAP or Active Directory federation and on a brokered identity provider: otherwise new users are refused at their first login. A provider that neither sends nor lists the `email_verified` claim, such as Entra ID, is taken at its word.
+
 ### In local
 
 [See here](#Development)

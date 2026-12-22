@@ -7,7 +7,7 @@ import { storeToRefs } from 'pinia'
 import { useGroupsStore } from '@/stores/groups'
 import { useUserStore } from '@/stores/user'
 import { isLeaveBlockedAsLastOwner, isUserOwnerOf, type Group } from '@/domain/group/Group'
-import type { SearchUser, User } from '@/domain/user/User'
+import type { SearchUser } from '@/domain/user/User'
 import { useContainer } from '@/plugins/container'
 import { useGroupMembers } from '@/composables/useGroupMembers'
 import { debounce } from '@/lib/debounce'
@@ -158,7 +158,7 @@ const handleRemoveMember = async (userId: string) => {
   }
 }
 
-const handlePromoteToOwner = (user: User) => {
+const handlePromoteToOwner = (user: SearchUser) => {
   confirm.require({
     message: t('components.groupDetailsModal.promoteConfirmMessage', { name: user.name }),
     header: t('components.groupDetailsModal.promoteConfirmHeader'),
@@ -187,7 +187,7 @@ const handlePromoteToOwner = (user: User) => {
   })
 }
 
-const handleDemoteOwner = (user: User) => {
+const handleDemoteOwner = (user: SearchUser) => {
   if (!props.group) return
   const group = props.group
 

@@ -227,7 +227,7 @@ def sso_user_factory(client_factory, configured_sso):
     return _create_sso_user
 
 
-def create_sso_user_in_provider(oidc_server, email, name):
+def create_sso_user_in_provider(oidc_server, email, name, **claims):
     """
     Returns:
         Dictionary with user data including sub, email, and name
@@ -238,6 +238,7 @@ def create_sso_user_in_provider(oidc_server, email, name):
         "name": name,
         "given_name": name.split()[0] if " " in name else name,
         "family_name": name.split()[-1] if " " in name else "",
+        **claims,
     }
 
     # Register the user with the OIDC provider
@@ -256,11 +257,8 @@ def create_sso_user_in_provider(oidc_server, email, name):
     }
 
 
-def authenticate_sso_user(e2e_client, oidc_server, sso_user):
-    """
-    Returns:
-        Dictionary with token, user_id, email, and display_name
-    """
+def sso_callback(e2e_client, sso_user):
+    """Walk the provider's login for this user and return the vault's callback response."""
     # Get SSO authorization URL
     url_response = e2e_client.get("/api/auth/sso/url")
     assert url_response.status_code == 200, f"Failed to get SSO URL (is SSO configured?): {url_response.text}"
@@ -292,7 +290,15 @@ def authenticate_sso_user(e2e_client, oidc_server, sso_user):
     returned_state = query_params.get("state", [None])[0]
 
     # Exchange code for token (echo back the CSRF state so it matches the sso_state cookie)
-    valid_callback_response = e2e_client.get(f"/api/auth/sso/callback?code={valid_code}&state={returned_state}")
+    return e2e_client.get(f"/api/auth/sso/callback?code={valid_code}&state={returned_state}")
+
+
+def authenticate_sso_user(e2e_client, oidc_server, sso_user):
+    """
+    Returns:
+        Dictionary with token, user_id, email, and display_name
+    """
+    valid_callback_response = sso_callback(e2e_client, sso_user)
     assert valid_callback_response.status_code == 200, f"Valid callback failed: {valid_callback_response.text}"
 
     callback_data = valid_callback_response.json()

@@ -62,4 +62,4 @@ def get_vault_status(
         return {"status": status, "last_share_timestamp": last_share_timestamp}
     except Exception as e:
         logger.exception("Error getting vault status")
-        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}") from e
+        raise HTTPException(status_code=500, detail="Internal server error") from e

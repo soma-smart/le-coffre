@@ -1,5 +1,5 @@
 from .auth_session import AuthSession
-from .extension_pairing import MAX_ACTIVE_TOKENS_PER_USER, ExtensionPairing
+from .extension_pairing import MAX_ACTIVE_TOKENS_PER_USER, ExtensionPairing, other_address_token_lifetime
 from .group import Group
 from .group_member import GroupMember
 from .password_credential_record import PasswordCredentialRecord
@@ -14,6 +14,7 @@ __all__ = [
     "AuthSession",
     "ExtensionPairing",
     "MAX_ACTIVE_TOKENS_PER_USER",
+    "other_address_token_lifetime",
     "User",
     "SsoConfiguration",
     "PasswordCredentialRecord",

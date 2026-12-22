@@ -98,6 +98,16 @@ export type AdminLoginResponse = {
 };
 
 /**
+ * ApproveExtensionPairingRequest
+ */
+export type ApproveExtensionPairingRequest = {
+    /**
+     * Confirm Other Address
+     */
+    confirm_other_address?: boolean;
+};
+
+/**
  * ConfigureSsoProviderRequest
  *
  * Configure SSO provider with OpenID Connect auto-discovery.
@@ -360,6 +370,30 @@ export type CsrfTokenResponse = {
 };
 
 /**
+ * DeleteGroupDecision
+ */
+export type DeleteGroupDecision = {
+    /**
+     * Group Id
+     */
+    group_id: string;
+    /**
+     * Action
+     */
+    action: 'delete';
+};
+
+/**
+ * DeleteUserRequest
+ */
+export type DeleteUserRequest = {
+    /**
+     * Groups
+     */
+    groups?: Array<HandOverGroupDecision | DeleteGroupDecision>;
+};
+
+/**
  * DemoteOwnerToMemberResponse
  */
 export type DemoteOwnerToMemberResponse = {
@@ -524,9 +558,21 @@ export type GetExtensionPairingResponse = {
      */
     access_lifetime_seconds: number;
     /**
+     * Other Address Access Lifetime Seconds
+     *
+     * How long the access lasts once approved with the other-address confirmation
+     */
+    other_address_access_lifetime_seconds: number;
+    /**
      * Created From Ip
      */
     created_from_ip: string | null;
+    /**
+     * From Viewer Address
+     *
+     * Whether the request comes from the address viewing it
+     */
+    from_viewer_address: boolean;
     /**
      * Is Resolved
      */
@@ -718,10 +764,6 @@ export type GetUserResponse = {
      * Name
      */
     name: string;
-    /**
-     * Roles
-     */
-    roles?: Array<string>;
 };
 
 /**
@@ -813,6 +855,24 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * HandOverGroupDecision
+ */
+export type HandOverGroupDecision = {
+    /**
+     * Group Id
+     */
+    group_id: string;
+    /**
+     * Action
+     */
+    action: 'hand_over';
+    /**
+     * New Owner Id
+     */
+    new_owner_id: string;
 };
 
 /**
@@ -1139,6 +1199,28 @@ export type OneTimeLinkSummary = {
      * Set when the link was revoked automatically, not by someone.
      */
     revocation_reason?: OneTimeLinkRevocationReason | null;
+};
+
+/**
+ * OrphanedGroupPreviewResponse
+ */
+export type OrphanedGroupPreviewResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Owned Password Count
+     */
+    owned_password_count: number;
+    /**
+     * Shared Password Count
+     */
+    shared_password_count: number;
 };
 
 /**
@@ -1721,6 +1803,20 @@ export type UserAccessItem = {
      * Expires At
      */
     expires_at?: string | null;
+};
+
+/**
+ * UserDeletionPreviewResponse
+ */
+export type UserDeletionPreviewResponse = {
+    /**
+     * Personal Password Count
+     */
+    personal_password_count: number;
+    /**
+     * Groups
+     */
+    groups: Array<OrphanedGroupPreviewResponse>;
 };
 
 /**
@@ -2697,7 +2793,10 @@ export type SearchUsersUsersSearchGetResponses = {
 export type SearchUsersUsersSearchGetResponse = SearchUsersUsersSearchGetResponses[keyof SearchUsersUsersSearchGetResponses];
 
 export type DeleteUserUsersUserIdDeleteData = {
-    body?: never;
+    /**
+     * Request
+     */
+    body?: DeleteUserRequest | null;
     path: {
         /**
          * User Id
@@ -2856,6 +2955,36 @@ export type PromoteUserToAdminUsersUserIdPromoteAdminPostResponses = {
 };
 
 export type PromoteUserToAdminUsersUserIdPromoteAdminPostResponse = PromoteUserToAdminUsersUserIdPromoteAdminPostResponses[keyof PromoteUserToAdminUsersUserIdPromoteAdminPostResponses];
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/users/{user_id}/deletion-preview';
+};
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetError = GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors[keyof GetUserDeletionPreviewUsersUserIdDeletionPreviewGetErrors];
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: UserDeletionPreviewResponse;
+};
+
+export type GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponse = GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses[keyof GetUserDeletionPreviewUsersUserIdDeletionPreviewGetResponses];
 
 export type AdminLoginAuthLoginPostData = {
     body: AdminLoginRequest;
@@ -3636,7 +3765,10 @@ export type GetExtensionPairingExtensionPairingUserCodeGetResponses = {
 export type GetExtensionPairingExtensionPairingUserCodeGetResponse = GetExtensionPairingExtensionPairingUserCodeGetResponses[keyof GetExtensionPairingExtensionPairingUserCodeGetResponses];
 
 export type ApproveExtensionPairingExtensionPairingUserCodeApprovePostData = {
-    body?: never;
+    /**
+     * Request Body
+     */
+    body?: ApproveExtensionPairingRequest | null;
     path: {
         /**
          * User Code
@@ -3660,6 +3792,10 @@ export type ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors = {
      * Validation Error
      */
     422: HttpValidationError;
+    /**
+     * The request comes from another address, and that was not confirmed
+     */
+    428: unknown;
 };
 
 export type ApproveExtensionPairingExtensionPairingUserCodeApprovePostError = ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors[keyof ApproveExtensionPairingExtensionPairingUserCodeApprovePostErrors];

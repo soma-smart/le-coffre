@@ -204,8 +204,8 @@ def test_list_all_permissions_for_multiple_users(sql_password_permissions_reposi
     assert PasswordPermission.READ in result[user2_id].permissions
 
 
-# Method: revoke_all_access_for_owner_group
-def test_should_revoke_all_access_when_revoking_for_owner_group(
+# Method: revoke_all_access_for_passwords
+def test_should_revoke_all_access_when_revoking_for_passwords(
     sql_password_permissions_repository,
 ):
     # Given
@@ -224,7 +224,7 @@ def test_should_revoke_all_access_when_revoking_for_owner_group(
     sql_password_permissions_repository.grant_access(other_group_id, password2_id, PasswordPermission.READ)
 
     # When
-    sql_password_permissions_repository.revoke_all_access_for_owner_group(owner_group_id)
+    sql_password_permissions_repository.revoke_all_access_for_passwords([password1_id, password2_id, password3_id])
 
     # Then - all ownerships and permissions for these passwords should be revoked
     assert not sql_password_permissions_repository.is_owner(owner_group_id, password1_id)
@@ -238,7 +238,7 @@ def test_should_revoke_all_access_when_revoking_for_owner_group(
     )
 
 
-def test_should_not_affect_other_passwords_when_revoking_for_owner_group(
+def test_should_not_affect_other_passwords_when_revoking_for_passwords(
     sql_password_permissions_repository,
 ):
     # Given
@@ -252,7 +252,7 @@ def test_should_not_affect_other_passwords_when_revoking_for_owner_group(
     sql_password_permissions_repository.grant_access(group2_id, password1_id, PasswordPermission.READ)
 
     # When
-    sql_password_permissions_repository.revoke_all_access_for_owner_group(group1_id)
+    sql_password_permissions_repository.revoke_all_access_for_passwords([password1_id])
 
     # Then - password2 owned by group2 should remain intact
     assert sql_password_permissions_repository.is_owner(group2_id, password2_id)
@@ -262,14 +262,57 @@ def test_should_not_affect_other_passwords_when_revoking_for_owner_group(
     )
 
 
-def test_should_do_nothing_when_revoking_for_owner_group_with_no_passwords(
+def test_should_do_nothing_when_revoking_for_no_passwords(
     sql_password_permissions_repository,
 ):
-    # Given
-    group_id = uuid4()
-
     # When / Then - should not raise any exception
-    sql_password_permissions_repository.revoke_all_access_for_owner_group(group_id)
+    sql_password_permissions_repository.revoke_all_access_for_passwords([])
+    sql_password_permissions_repository.revoke_all_access_for_passwords([uuid4()])
+
+
+# Method: list_password_ids_owned_by
+def test_should_list_only_the_passwords_a_group_owns(sql_password_permissions_repository):
+    group_id, other_group_id = uuid4(), uuid4()
+    owned, shared_with_it, foreign = uuid4(), uuid4(), uuid4()
+    sql_password_permissions_repository.set_owner(group_id, owned)
+    sql_password_permissions_repository.set_owner(other_group_id, shared_with_it)
+    sql_password_permissions_repository.set_owner(other_group_id, foreign)
+    sql_password_permissions_repository.grant_access(group_id, shared_with_it, PasswordPermission.READ)
+
+    assert sql_password_permissions_repository.list_password_ids_owned_by(group_id) == [owned]
+
+
+# Method: list_password_ids_shared_with
+def test_should_list_each_password_shared_with_a_group_once_and_not_its_own(sql_password_permissions_repository):
+    group_id, other_group_id = uuid4(), uuid4()
+    owned, shared, expired, foreign = uuid4(), uuid4(), uuid4(), uuid4()
+    sql_password_permissions_repository.set_owner(group_id, owned)
+    for password_id in (shared, expired, foreign):
+        sql_password_permissions_repository.set_owner(other_group_id, password_id)
+    sql_password_permissions_repository.grant_access(group_id, owned, PasswordPermission.READ)
+    sql_password_permissions_repository.grant_access(group_id, shared, PasswordPermission.READ)
+    sql_password_permissions_repository.grant_access(
+        group_id, expired, PasswordPermission.READ, expires_at=datetime.now(UTC) - timedelta(days=1)
+    )
+
+    assert set(sql_password_permissions_repository.list_password_ids_shared_with(group_id)) == {shared, expired}
+
+
+# Method: revoke_all_access_held_by_group
+def test_should_remove_the_shares_a_group_received_and_nothing_else(sql_password_permissions_repository):
+    group_id, other_group_id = uuid4(), uuid4()
+    own_password, received, kept = uuid4(), uuid4(), uuid4()
+    sql_password_permissions_repository.set_owner(group_id, own_password)
+    sql_password_permissions_repository.set_owner(other_group_id, received)
+    sql_password_permissions_repository.set_owner(other_group_id, kept)
+    sql_password_permissions_repository.grant_access(group_id, received, PasswordPermission.READ)
+    sql_password_permissions_repository.grant_access(uuid4(), kept, PasswordPermission.READ)
+
+    sql_password_permissions_repository.revoke_all_access_held_by_group(group_id)
+
+    assert group_id not in sql_password_permissions_repository.list_all_permissions_for(received)
+    assert sql_password_permissions_repository.is_owner(group_id, own_password)
+    assert len(sql_password_permissions_repository.list_all_permissions_for(kept)) == 2
 
 
 # Method: list_all_permissions_for_bulk

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from password_management_context.application.gateways import PasswordRepository
 from password_management_context.domain.entities import Password
@@ -52,27 +52,17 @@ class SqlPasswordRepository(SQLBaseRepository, PasswordRepository):
             self._session.delete(db_obj)
             self.commit()
 
-    def delete_by_owner_group(self, group_id: UUID) -> None:
-        """Delete all passwords owned by a specific group in one SQL operation"""
-        from password_management_context.adapters.secondary.sql import OwnershipTable
-
-        # First, get all password IDs owned by this group
-        ownership_statement = select(OwnershipTable.resource_id).where(OwnershipTable.group_id == group_id)
-        password_ids = list(self._session.exec(ownership_statement).all())
-
+    def delete_many(self, password_ids: list[UUID]) -> None:
+        """Delete these passwords in one SQL operation, skipping those already gone"""
         if not password_ids:
             return
-
-        # Delete all passwords in one query
-        delete_statement = select(PasswordTable).where(PasswordTable.id.in_(password_ids))
-        passwords_to_delete = self._session.exec(delete_statement).all()
-
+        statement = select(PasswordTable).where(col(PasswordTable.id).in_(password_ids))
+        passwords_to_delete = self._session.exec(statement).all()
         for password in passwords_to_delete:
             self._rows_read.pop(password.id, None)
             self._session.delete(password)
-
         if passwords_to_delete:
-            self._session.commit()
+            self.commit()
 
     def update(self, password: Password) -> None:
         """Update password"""

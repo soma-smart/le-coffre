@@ -30,6 +30,12 @@ class ExtensionPairingTable(SQLModel, table=True):
     approved_by_user_id: UUID | None = Field(default=None, nullable=True, index=True)
     denied_at: datetime | None = Field(sa_type=DateTime, default=None, nullable=True)
     consumed_at: datetime | None = Field(sa_type=DateTime, default=None, nullable=True)
-    # Shown on the approval page: a foreign address is what gives away a remote
-    # attacker who started the pairing.
+    # Kept for the audit trail and the paired notification.
     created_from_ip: str | None = Field(default=None, nullable=True)
+    # Shown on the approval page: a foreign address is what gives away a remote
+    # attacker who started the pairing. None when it cannot be compared.
+    created_from_comparable_ip: str | None = Field(default=None, nullable=True)
+    # Compared with created_from_comparable_ip: a token approved from another address lives shorter.
+    approved_from_ip: str | None = Field(default=None, nullable=True)
+    # The approver confirmed a request from another address: its token lives shorter wherever it was approved from.
+    other_address_confirmed: bool = Field(default=False)

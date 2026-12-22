@@ -17,6 +17,7 @@ def _pairing(verifier=None, lifetime=FIVE_MINUTES, now=NOW, device_name="Chrome 
         lifetime=lifetime,
         now=now,
         created_from_ip="203.0.113.5",
+        created_from_comparable_ip="203.0.113.5",
     )
 
 
@@ -30,6 +31,7 @@ class TestPersistence:
         assert found.id == stored.id
         assert found.device_name == "Chrome on macOS"
         assert found.created_from_ip == "203.0.113.5"
+        assert found.created_from_comparable_ip == "203.0.113.5"
 
     def test_should_find_nothing_when_the_user_code_is_unknown(self, sql_extension_pairing_repository):
         sql_extension_pairing_repository.add(_pairing())
@@ -75,6 +77,20 @@ class TestResolution:
         assert found.approved_at == NOW
         assert found.approved_by_user_id == approver
         assert found.denied_at is None
+
+    def test_should_persist_the_address_the_pairing_was_approved_from(self, sql_extension_pairing_repository):
+        stored = sql_extension_pairing_repository.add(_pairing())
+
+        sql_extension_pairing_repository.approve(stored.id, uuid4(), NOW, "198.51.100.7")
+
+        assert sql_extension_pairing_repository.get_by_user_code(stored.user_code).approved_from_ip == "198.51.100.7"
+
+    def test_should_persist_that_another_address_was_confirmed(self, sql_extension_pairing_repository):
+        stored = sql_extension_pairing_repository.add(_pairing())
+
+        sql_extension_pairing_repository.approve(stored.id, uuid4(), NOW, "198.51.100.7", other_address_confirmed=True)
+
+        assert sql_extension_pairing_repository.get_by_user_code(stored.user_code).other_address_confirmed is True
 
     def test_should_persist_the_denial_when_denying_a_pending_pairing(self, sql_extension_pairing_repository):
         stored = sql_extension_pairing_repository.add(_pairing())

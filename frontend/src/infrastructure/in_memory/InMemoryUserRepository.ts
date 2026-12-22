@@ -5,8 +5,19 @@ import type {
   UpdateUserPasswordInput,
   UserRepository,
 } from '@/application/ports/UserRepository'
-import { ADMIN_ROLE, type SearchUser, type User, type UserPasswordEvent } from '@/domain/user/User'
-import { IncorrectOldPasswordError, UserNotFoundError } from '@/domain/user/errors'
+import {
+  ADMIN_ROLE,
+  type OrphanedGroupDecision,
+  type SearchUser,
+  type User,
+  type UserDeletionPreview,
+  type UserPasswordEvent,
+} from '@/domain/user/User'
+import {
+  IncorrectOldPasswordError,
+  UserDeletionOutdatedError,
+  UserNotFoundError,
+} from '@/domain/user/errors'
 
 /**
  * Test-only implementation of UserRepository. Mirrors the fake pattern
@@ -18,6 +29,9 @@ export class InMemoryUserRepository implements UserRepository {
   private readonly storage = new Map<string, User>()
   private readonly passwords = new Map<string, string>()
   private readonly passwordEvents = new Map<string, UserPasswordEvent[]>()
+  private readonly deletionPreviews = new Map<string, UserDeletionPreview>()
+  /** The decisions each deletion carried, for assertions. */
+  readonly deletionDecisions = new Map<string, OrphanedGroupDecision[]>()
   private current: User | null = null
   private idGenerator: () => string = randomUuid
   private getCurrentError: Error | null = null
@@ -59,10 +73,10 @@ export class InMemoryUserRepository implements UserRepository {
     return this.current
   }
 
-  async get(userId: string): Promise<User> {
+  async get(userId: string): Promise<SearchUser> {
     const user = this.storage.get(userId)
     if (!user) throw new UserNotFoundError(userId)
-    return user
+    return toSearchUser(user)
   }
 
   async list(): Promise<User[]> {
@@ -78,7 +92,7 @@ export class InMemoryUserRepository implements UserRepository {
           u.name.toLowerCase().includes(needle) ||
           u.username.toLowerCase().includes(needle),
       )
-      .map((u) => ({ id: u.id, username: u.username, name: u.name, email: u.email }))
+      .map(toSearchUser)
   }
 
   async create(input: CreateUserInput): Promise<string> {
@@ -117,8 +131,28 @@ export class InMemoryUserRepository implements UserRepository {
     this.passwords.set(this.current.id, input.newPassword)
   }
 
-  async delete(userId: string): Promise<void> {
+  seedDeletionPreview(userId: string, preview: UserDeletionPreview): this {
+    this.deletionPreviews.set(userId, preview)
+    return this
+  }
+
+  async getDeletionPreview(userId: string): Promise<UserDeletionPreview> {
     if (!this.storage.has(userId)) throw new UserNotFoundError(userId)
+    return this.deletionPreviews.get(userId) ?? { personalPasswordCount: 0, groups: [] }
+  }
+
+  async delete(userId: string, decisions: OrphanedGroupDecision[] = []): Promise<void> {
+    if (!this.storage.has(userId)) throw new UserNotFoundError(userId)
+    const decided = new Set(decisions.map((decision) => decision.groupId))
+    const undecided = (this.deletionPreviews.get(userId)?.groups ?? []).filter(
+      (group) => !decided.has(group.id),
+    )
+    if (undecided.length > 0) {
+      throw new UserDeletionOutdatedError(
+        `Cannot delete this user: they are the only owner of ${undecided.map((group) => `'${group.name}'`).join(', ')}.`,
+      )
+    }
+    this.deletionDecisions.set(userId, decisions)
     this.storage.delete(userId)
     this.passwords.delete(userId)
   }
@@ -152,4 +186,8 @@ function randomUuid(): string {
     return crypto.randomUUID()
   }
   return `test-${Math.random().toString(36).slice(2)}`
+}
+
+function toSearchUser(user: User): SearchUser {
+  return { id: user.id, username: user.username, name: user.name, email: user.email }
 }

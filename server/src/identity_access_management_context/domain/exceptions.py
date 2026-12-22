@@ -109,6 +109,13 @@ class UserNotFoundException(IdentityAccessManagementDomainError):
         super().__init__(f"The requested user with {uuid_or_email} was not found")
 
 
+class SsoEmailNotVerifiedException(IdentityAccessManagementDomainError):
+    """Raised when a first SSO login brings an email its provider did not verify"""
+
+    def __init__(self, email: str):
+        super().__init__(f"The SSO provider has not verified the email '{email}'")
+
+
 class EmailAlreadyUsedException(IdentityAccessManagementDomainError):
     """Raised when an email is already the email of another user"""
 
@@ -224,8 +231,49 @@ class CannotDeleteSoleOwnerOfUsedGroupsException(IdentityAccessManagementDomainE
         names = ", ".join(f"'{name}'" for name in self.group_names)
         super().__init__(
             f"Cannot delete this user: they are the only owner of {names}. "
-            "Make another member an owner of these groups first."
+            "Hand each of these groups over to another user or delete it with its passwords."
         )
+
+
+class GroupDecisionNotApplicableError(IdentityAccessManagementDomainError):
+    """Raised when a user deletion carries a decision for a group it does not leave without owner"""
+
+    def __init__(self, group_id: UUID):
+        self.group_id = group_id
+        super().__init__(
+            f"Group {group_id} is not a group this deletion leaves without owner: only those take a decision."
+        )
+
+
+class GroupHandOverFailedError(IdentityAccessManagementDomainError):
+    """Raised when the new owner left the group before their promotion could complete"""
+
+    def __init__(self, group_id: UUID, user_id: UUID):
+        self.group_id = group_id
+        self.user_id = user_id
+        super().__init__(f"User {user_id} could not become an owner of group {group_id}: they are no longer in it.")
+
+
+class CannotHandOverToSelfError(IdentityAccessManagementDomainError):
+    """Raised when an admin deleting a user hands one of their groups over to themself"""
+
+    def __init__(self):
+        super().__init__("A group cannot be handed over to the admin deleting its owner: choose another user.")
+
+
+class CannotHandOverToDeletedUserError(IdentityAccessManagementDomainError):
+    """Raised when a group is handed over to the very user being deleted"""
+
+    def __init__(self):
+        super().__init__("A group cannot be handed over to the user being deleted.")
+
+
+class HandOverRecipientNotFoundError(IdentityAccessManagementDomainError):
+    """Raised when the user a group is handed over to does not exist"""
+
+    def __init__(self, user_id: UUID):
+        self.user_id = user_id
+        super().__init__(f"User {user_id} to hand the group over to was not found.")
 
 
 # Admin-related exceptions
@@ -387,6 +435,15 @@ class ExtensionPairingAlreadyResolvedError(ExtensionDomainError):
 
     def __init__(self):
         super().__init__("This pairing request is invalid or has expired")
+
+
+class ExtensionPairingFromAnotherAddressError(ExtensionDomainError):
+    """Raised when a pairing started from another address is approved without saying so."""
+
+    def __init__(self):
+        super().__init__(
+            "This request comes from another address than yours. Confirm that you started it on another machine."
+        )
 
 
 class ExtensionPairingNotApprovedError(ExtensionDomainError):

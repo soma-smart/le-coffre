@@ -90,12 +90,14 @@ def create_use_case(
     password_ownership_service: PasswordOwnershipService,
     password_event_repository: FakePasswordEventRepository,
     time_gateway: FakeTimeGateway,
+    one_time_link_sweeper,
 ):
     return CreateOneTimeLinkUseCase(
         one_time_link_repository,
         password_ownership_service,
         password_event_repository,
         time_gateway,
+        one_time_link_sweeper,
     )
 
 
@@ -108,6 +110,7 @@ def consume_use_case(
     password_event_repository: FakePasswordEventRepository,
     time_gateway: FakeTimeGateway,
     password_read_access_service: PasswordReadAccessService,
+    one_time_link_sweeper,
 ):
     return ConsumeOneTimeLinkUseCase(
         one_time_link_repository,
@@ -117,6 +120,7 @@ def consume_use_case(
         password_event_repository,
         time_gateway,
         password_read_access_service,
+        one_time_link_sweeper,
     )
 
 
@@ -125,8 +129,11 @@ def list_use_case(
     one_time_link_repository: FakeOneTimeLinkRepository,
     password_ownership_service: PasswordOwnershipService,
     time_gateway: FakeTimeGateway,
+    one_time_link_sweeper,
 ):
-    return ListOneTimeLinksUseCase(one_time_link_repository, password_ownership_service, time_gateway)
+    return ListOneTimeLinksUseCase(
+        one_time_link_repository, password_ownership_service, time_gateway, one_time_link_sweeper
+    )
 
 
 @pytest.fixture

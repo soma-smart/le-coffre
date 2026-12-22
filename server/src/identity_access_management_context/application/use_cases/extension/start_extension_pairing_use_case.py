@@ -55,6 +55,7 @@ class StartExtensionPairingUseCase(TracedUseCase):
             lifetime=timedelta(seconds=self.pairing_lifetime_seconds),
             now=now,
             created_from_ip=command.created_from_ip,
+            created_from_comparable_ip=command.created_from_comparable_ip,
         )
         stored = self.extension_pairing_repository.add(pairing)
 

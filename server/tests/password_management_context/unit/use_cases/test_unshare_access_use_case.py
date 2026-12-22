@@ -29,6 +29,8 @@ def use_case(
     group_access_gateway: FakeGroupAccessGateway,
     domain_event_publisher: FakeDomainEventPublisher,
     password_event_repository: FakePasswordEventRepository,
+    time_gateway,
+    one_time_link_sweeper,
 ):
     return UnshareAccessUseCase(
         password_repository,
@@ -36,6 +38,8 @@ def use_case(
         group_access_gateway,
         domain_event_publisher,
         password_event_repository,
+        time_gateway,
+        one_time_link_sweeper,
     )
 
 
