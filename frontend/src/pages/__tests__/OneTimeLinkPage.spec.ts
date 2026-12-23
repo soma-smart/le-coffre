@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import OneTimeLinkPage from '@/pages/OneTimeLinkPage.vue'
 import { CONTAINER_KEY } from '@/plugins/container'
 import { createTestContext } from '@/test/componentTestHelpers'
+import { bytesOf, captureDownloads, utf8 } from '@/test/captureDownloads'
 import { InMemoryOneTimeLinkRepository } from '@/infrastructure/in_memory/InMemoryOneTimeLinkRepository'
 import i18n from '@/i18n'
 
@@ -218,5 +219,94 @@ describe('OneTimeLinkPage', () => {
     expect(wrapper.find('[data-testid="open-url"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="unsafe-url"]').exists()).toBe(true)
     expect(wrapper.html()).not.toContain('href="javascript:')
+  })
+
+  describe('when the secret is a file', () => {
+    // A VPN profile: several lines, CRLF endings, a final newline.
+    const PROFILE =
+      ['client', 'remote vpn.example.com 1194', '<ca>', 'MIIB', '</ca>'].join('\r\n') + '\r\n'
+    let capture: ReturnType<typeof captureDownloads>
+
+    beforeEach(() => {
+      capture = captureDownloads()
+    })
+
+    afterEach(() => {
+      capture.restore()
+    })
+
+    async function reveal(secret: typeof SECRET) {
+      setFragment('#tok')
+      const repository = new InMemoryOneTimeLinkRepository().seedSecret({ token: 'tok', secret })
+      const wrapper = mountPage(repository)
+      await wrapper.find('[data-testid="reveal-button"]').trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.find('[data-testid="download-password"]').exists()).toBe(true),
+      )
+      return wrapper
+    }
+
+    it('downloads the value byte for byte, named after the entry', async () => {
+      const wrapper = await reveal({ ...SECRET, name: 'VPN Alice.ovpn', password: PROFILE })
+
+      await wrapper.find('[data-testid="download-password"]').trigger('click')
+
+      expect(capture.downloads).toHaveLength(1)
+      expect(capture.downloads[0].fileName).toBe('VPN Alice.ovpn')
+      expect(capture.downloads[0].blob.type).toBe('application/x-openvpn-profile')
+      expect(await bytesOf(capture.downloads[0].blob)).toEqual(utf8(PROFILE))
+    })
+
+    it('downloads without unmasking, and without spending anything more', async () => {
+      const repository = new InMemoryOneTimeLinkRepository().seedSecret({
+        token: 'tok',
+        secret: SECRET,
+      })
+      const consume = vi.spyOn(repository, 'consume')
+      setFragment('#tok')
+      const wrapper = mountPage(repository)
+      await wrapper.find('[data-testid="reveal-button"]').trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.find('[data-testid="download-password"]').exists()).toBe(true),
+      )
+
+      await wrapper.find('[data-testid="download-password"]').trigger('click')
+
+      expect(capture.downloads[0].fileName).toBe('Production database.txt')
+      expect(await bytesOf(capture.downloads[0].blob)).toEqual(utf8('s3cret-value'))
+      expect(wrapper.find('[data-testid="password-value"]').text()).not.toContain('s3cret-value')
+      expect(consume).toHaveBeenCalledTimes(1)
+    })
+
+    it('still copies the exact value, line endings included', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.assign(navigator, { clipboard: { writeText } })
+      const wrapper = await reveal({ ...SECRET, name: 'VPN Alice.ovpn', password: PROFILE })
+
+      await wrapper.find('[data-testid="copy-password"]').trigger('click')
+
+      expect(writeText).toHaveBeenLastCalledWith(PROFILE)
+      expect(capture.downloads).toEqual([])
+    })
+
+    it('says a multi-line value is better kept as a file, and shows it with its lines', async () => {
+      const wrapper = await reveal({ ...SECRET, name: 'VPN Alice.ovpn', password: PROFILE })
+
+      expect(wrapper.find('[data-testid="password-multiline-hint"]').text()).toContain('5 lines')
+      // Masked by default, like any other secret.
+      expect(wrapper.find('[data-testid="password-value"]').text()).toBe('••••••••')
+
+      await wrapper.find('[data-testid="toggle-password"]').trigger('click')
+
+      const value = wrapper.find('[data-testid="password-value"]')
+      expect(value.element.tagName).toBe('PRE')
+      expect(value.element.textContent).toBe(PROFILE)
+    })
+
+    it('shows no such hint for an ordinary password', async () => {
+      const wrapper = await reveal(SECRET)
+
+      expect(wrapper.find('[data-testid="password-multiline-hint"]').exists()).toBe(false)
+    })
   })
 })

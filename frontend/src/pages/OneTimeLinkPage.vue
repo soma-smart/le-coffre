@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { normalizeExternalHttpUrl } from '@/utils/safeUrl'
+import { countLines, downloadSecretAsFile, isMultiline } from '@/utils/secretFile'
 import BlankLayout from '../layouts/BlankLayout.vue'
 import { useContainer } from '@/plugins/container'
 import { readTokenFromFragment, type RevealedSecret } from '@/domain/oneTimeLink/OneTimeLink'
@@ -26,6 +27,13 @@ const passwordVisible = ref(false)
 // input rendered on an anonymous page. Only http(s) targets get an actual link:
 // without this, a stored `javascript:` URL would execute on click.
 const safeUrl = computed(() => normalizeExternalHttpUrl(secret.value?.url))
+
+// A key, a certificate or a VPN profile rather than a password: shown with its
+// line breaks, and better saved as a file than copied.
+const passwordIsMultiline = computed(() => isMultiline(secret.value?.password))
+const passwordLineCount = computed(() => countLines(secret.value?.password ?? ''))
+// Set once the file was handed to the browser, so the button confirms it.
+const downloaded = ref(false)
 
 onMounted(() => {
   // The token lives in the fragment, which the browser never sends to the
@@ -71,6 +79,16 @@ async function copyField(field: CopyableField) {
   await navigator.clipboard.writeText(value)
   copiedField.value = field
   setTimeout(() => (copiedField.value = null), 2000)
+}
+
+// The link is spent by now, so the file is the recipient's only other way to
+// keep the value: it is built from the secret already on the page, with no
+// further request.
+function downloadPassword() {
+  if (!secret.value?.password) return
+  downloadSecretAsFile(secret.value.name, secret.value.password)
+  downloaded.value = true
+  setTimeout(() => (downloaded.value = false), 2000)
 }
 </script>
 
@@ -195,7 +213,14 @@ async function copyField(field: CopyableField) {
             <div>
               <div class="text-sm text-muted-color">{{ t('pages.oneTimeLink.password') }}</div>
               <div class="flex gap-2 items-stretch">
+                <pre
+                  v-if="passwordVisible && passwordIsMultiline"
+                  class="grow min-w-0 p-2 text-xs font-mono rounded border border-surface overflow-auto max-h-64 whitespace-pre"
+                  style="background-color: var(--p-content-background)"
+                  data-testid="password-value"
+                  >{{ secret.password }}</pre>
                 <code
+                  v-else
                   class="grow p-2 rounded border border-surface break-all"
                   style="background-color: var(--p-content-background)"
                   data-testid="password-value"
@@ -225,7 +250,26 @@ async function copyField(field: CopyableField) {
                   data-testid="copy-password"
                   @click="copyField('password')"
                 />
+                <Button
+                  :icon="downloaded ? 'pi pi-check' : 'pi pi-download'"
+                  severity="secondary"
+                  class="shrink-0"
+                  :aria-label="
+                    downloaded
+                      ? t('pages.oneTimeLink.downloaded')
+                      : t('pages.oneTimeLink.downloadPassword')
+                  "
+                  v-tooltip.top="t('pages.oneTimeLink.downloadPassword')"
+                  data-testid="download-password"
+                  @click="downloadPassword"
+                />
               </div>
+              <small
+                v-if="passwordIsMultiline"
+                class="text-muted-color"
+                data-testid="password-multiline-hint"
+                >{{ t('pages.oneTimeLink.multilineValue', { count: passwordLineCount }) }}</small
+              >
             </div>
           </div>
         </template>

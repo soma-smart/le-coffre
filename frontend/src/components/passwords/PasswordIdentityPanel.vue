@@ -31,12 +31,40 @@
             t('components.passwordIdentityPanel.password')
           }}</label>
           <div class="flex items-center gap-2 mt-1 w-full min-w-0">
+            <!-- A multi-line value (key, certificate, VPN profile) truncated to
+                 one line is unreadable: it is summarised here and unfolded
+                 below on demand. -->
             <code
+              v-if="showsMultiline"
+              class="text-sm px-3 py-1 rounded border border-surface font-mono flex-1 min-w-0 truncate"
+              style="background-color: var(--p-content-background)"
+              data-testid="password-multiline-summary"
+            >
+              {{ t('components.passwordIdentityPanel.multilineValue', { count: lineCount }) }}
+            </code>
+            <code
+              v-else
               class="text-sm px-3 py-1 rounded border border-surface font-mono flex-1 min-w-0 truncate"
               style="background-color: var(--p-content-background)"
             >
               {{ isVisible && passwordValue ? passwordValue : '••••••••' }}
             </code>
+            <Button
+              v-if="showsMultiline"
+              :icon="isExpanded ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+              text
+              rounded
+              size="small"
+              severity="secondary"
+              :aria-label="
+                isExpanded
+                  ? t('components.passwordIdentityPanel.collapseValue')
+                  : t('components.passwordIdentityPanel.expandValue')
+              "
+              :aria-expanded="isExpanded"
+              data-testid="toggle-multiline-value"
+              @click="isExpanded = !isExpanded"
+            />
             <Button
               :icon="isVisible ? 'pi pi-eye-slash' : 'pi pi-eye'"
               text
@@ -64,7 +92,29 @@
               v-tooltip.top="!canRead ? t('common.noReadAccessToPassword') : undefined"
               @click="copyPassword"
             />
+            <Button
+              icon="pi pi-download"
+              text
+              rounded
+              size="small"
+              severity="secondary"
+              :aria-label="t('components.passwordIdentityPanel.downloadPassword')"
+              :disabled="!canRead"
+              v-tooltip.top="
+                !canRead
+                  ? t('common.noReadAccessToPassword')
+                  : t('components.passwordIdentityPanel.downloadPassword')
+              "
+              data-testid="download-password"
+              @click="downloadPassword"
+            />
           </div>
+          <pre
+            v-if="showsMultiline && isExpanded"
+            class="mt-2 text-xs p-3 rounded border border-surface font-mono overflow-auto max-h-64 whitespace-pre"
+            style="background-color: var(--p-content-background)"
+            data-testid="password-multiline-value"
+            >{{ passwordValue }}</pre>
         </div>
 
         <div>
@@ -135,7 +185,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useI18n } from 'vue-i18n'
 import type { Password } from '@/domain/password/Password'
@@ -144,6 +194,7 @@ import { useContainer } from '@/plugins/container'
 import { usePasswordReveal } from '@/composables/usePasswordReveal'
 import { normalizeExternalHttpUrl } from '@/utils/safeUrl'
 import { activeLocale } from '@/utils/relativeTime'
+import { countLines, downloadSecretAsFile, isMultiline } from '@/utils/secretFile'
 
 const props = defineProps<{
   password: Password
@@ -172,6 +223,15 @@ const { passwordValue, isVisible, isLoading, toggleVisibility, revealAndCopy } =
       life: 3000,
     })
   },
+})
+
+// Unfolded only on request, and folded back whenever the value is hidden.
+const isExpandedWhileVisible = ref(false)
+const showsMultiline = computed(() => isVisible.value && isMultiline(passwordValue.value))
+const lineCount = computed(() => countLines(passwordValue.value ?? ''))
+const isExpanded = computed({
+  get: () => showsMultiline.value && isExpandedWhileVisible.value,
+  set: (expanded: boolean) => (isExpandedWhileVisible.value = expanded),
 })
 
 const formatDate = (dateString: string): string => {
@@ -224,5 +284,29 @@ const copyPassword = async () => {
   const value = await revealAndCopy()
   if (value === null) return
   await copyText(value, t('components.passwordIdentityPanel.password'))
+}
+
+// Same read as revealing or copying — same access check, same audit event —
+// then the value is handed to the browser as a file instead of the clipboard.
+const downloadPassword = async () => {
+  const value = await revealAndCopy()
+  if (value === null) return
+  try {
+    const fileName = downloadSecretAsFile(props.password.name, value)
+    toast.add({
+      severity: 'success',
+      summary: t('components.passwordIdentityPanel.downloadedSummary'),
+      detail: t('components.passwordIdentityPanel.downloadedDetail', { fileName }),
+      life: 3000,
+    })
+  } catch (error) {
+    console.error('Error saving password as a file:', error)
+    toast.add({
+      severity: 'error',
+      summary: t('common.error'),
+      detail: t('components.passwordIdentityPanel.downloadFailedDetail'),
+      life: 3000,
+    })
+  }
 }
 </script>

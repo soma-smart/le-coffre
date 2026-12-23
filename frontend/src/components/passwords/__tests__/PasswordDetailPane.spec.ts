@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { Pinia } from 'pinia'
 import PasswordDetailPane from '@/components/passwords/PasswordDetailPane.vue'
@@ -8,6 +8,7 @@ import { InMemoryPasswordRepository } from '@/infrastructure/in_memory/InMemoryP
 import type { Password } from '@/domain/password/Password'
 import { PasswordDomainError } from '@/domain/password/errors'
 import { VaultLockedError } from '@/domain/vault/errors'
+import { bytesOf, captureDownloads, utf8 } from '@/test/captureDownloads'
 import { createTestContext } from '@/test/componentTestHelpers'
 import { useGroupsStore } from '@/stores/groups'
 import { useUserStore } from '@/stores/user'
@@ -249,6 +250,182 @@ describe('PasswordDetailPane', () => {
     expect(deleteSpy).toHaveBeenCalledWith('pwd-1')
     expect(wrapper.emitted('deleted')).toHaveLength(1)
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }))
+  })
+})
+
+describe('PasswordDetailPane, for a secret that is a file', () => {
+  // A VPN profile: several lines, CRLF endings, a final newline.
+  const PROFILE =
+    ['client', 'remote vpn.example.com 1194', '<ca>', 'MIIB', '</ca>'].join('\r\n') + '\r\n'
+  const profile: Password = { ...samplePassword, id: 'pwd-vpn', name: 'VPN Alice.ovpn' }
+  let repo: InMemoryPasswordRepository
+  let pinia: Pinia
+  let container: Container
+  let capture: ReturnType<typeof captureDownloads>
+
+  beforeEach(() => {
+    toastAdd.mockClear()
+    repo = new InMemoryPasswordRepository()
+      .seed(samplePassword, 'super-secret')
+      .seed(profile, PROFILE)
+    ;({ pinia, container } = createTestContext({ passwordRepository: repo }))
+    capture = captureDownloads()
+  })
+
+  afterEach(() => {
+    capture.restore()
+  })
+
+  const download = (wrapper: ReturnType<typeof mountPane>) =>
+    wrapper.get('[data-testid="download-password"]')
+
+  it('downloads the stored value byte for byte, named after the entry', async () => {
+    const wrapper = mountPane(container, pinia, { password: profile })
+
+    await download(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(capture.downloads).toHaveLength(1)
+    expect(capture.downloads[0].fileName).toBe('VPN Alice.ovpn')
+    expect(capture.downloads[0].blob.type).toBe('application/x-openvpn-profile')
+    expect(await bytesOf(capture.downloads[0].blob)).toEqual(utf8(PROFILE))
+    expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'success', detail: 'Saved as VPN Alice.ovpn' }),
+    )
+  })
+
+  it('saves an ordinary password as a .txt file', async () => {
+    const wrapper = mountPane(container, pinia)
+
+    await download(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(capture.downloads[0].fileName).toBe('Gmail.txt')
+    expect(capture.downloads[0].blob.type).toBe('text/plain;charset=utf-8')
+    expect(await bytesOf(capture.downloads[0].blob)).toEqual(utf8('super-secret'))
+  })
+
+  it('reads the value through the same use case as reveal and copy, once', async () => {
+    const spy = vi.spyOn(repo, 'getDecryptedValue')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const wrapper = mountPane(container, pinia, { password: profile })
+
+    await download(wrapper).trigger('click')
+    await flushPromises()
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(spy).toHaveBeenCalledWith('pwd-vpn')
+
+    // The value fetched for the download serves the copy and the reveal too.
+    await wrapper.get('button[aria-label="Copy password"]').trigger('click')
+    await wrapper.get('button[aria-label="Show password"]').trigger('click')
+    await flushPromises()
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not reveal the value on screen when downloading it', async () => {
+    const wrapper = mountPane(container, pinia, { password: profile })
+
+    await download(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('••••••••')
+    expect(wrapper.text()).not.toContain('vpn.example.com')
+  })
+
+  it('is disabled for a viewer who cannot read the password', async () => {
+    const spy = vi.spyOn(repo, 'getDecryptedValue')
+    const wrapper = mountPane(container, pinia, {
+      password: { ...profile, canRead: false, canWrite: false },
+    })
+
+    expect(download(wrapper).attributes('disabled')).toBeDefined()
+    await download(wrapper).trigger('click')
+    await flushPromises()
+
+    expect(spy).not.toHaveBeenCalled()
+    expect(capture.downloads).toEqual([])
+  })
+
+  it('downloads nothing and reports the failure when the value cannot be read', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      repo.getDecryptedValue = async () => {
+        throw new PasswordDomainError('boom')
+      }
+      const wrapper = mountPane(container, pinia, { password: profile })
+
+      await download(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(capture.downloads).toEqual([])
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it('still copies the exact value, line endings included', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const wrapper = mountPane(container, pinia, { password: profile })
+
+    await wrapper.get('button[aria-label="Copy password"]').trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith(PROFILE)
+    expect(capture.downloads).toEqual([])
+  })
+
+  it('still copies an ordinary password as before', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const wrapper = mountPane(container, pinia)
+
+    await wrapper.get('button[aria-label="Copy password"]').trigger('click')
+    await flushPromises()
+
+    expect(writeText).toHaveBeenCalledWith('super-secret')
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }))
+  })
+
+  it('summarises a revealed multi-line value instead of truncating it', async () => {
+    const wrapper = mountPane(container, pinia, { password: profile })
+
+    await wrapper.get('button[aria-label="Show password"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="password-multiline-summary"]').text()).toBe(
+      'Value on 5 lines',
+    )
+    expect(wrapper.find('[data-testid="password-multiline-value"]').exists()).toBe(false)
+  })
+
+  it('unfolds the whole value on request, and folds it back when hidden', async () => {
+    const wrapper = mountPane(container, pinia, { password: profile })
+    await wrapper.get('button[aria-label="Show password"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="toggle-multiline-value"]').trigger('click')
+    const unfolded = wrapper.get('[data-testid="password-multiline-value"]')
+    expect(unfolded.element.tagName).toBe('PRE')
+    expect(unfolded.element.textContent).toBe(PROFILE)
+
+    await wrapper.get('button[aria-label="Hide password"]').trigger('click')
+    expect(wrapper.find('[data-testid="password-multiline-value"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('••••••••')
+    expect(wrapper.text()).not.toContain('vpn.example.com')
+  })
+
+  it('shows a single-line password on one line, with nothing to unfold', async () => {
+    const wrapper = mountPane(container, pinia)
+
+    await wrapper.get('button[aria-label="Show password"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('super-secret')
+    expect(wrapper.find('[data-testid="password-multiline-summary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="toggle-multiline-value"]').exists()).toBe(false)
   })
 })
 
