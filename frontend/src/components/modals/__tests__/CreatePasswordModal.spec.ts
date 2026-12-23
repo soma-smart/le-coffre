@@ -225,4 +225,151 @@ describe('CreatePasswordModal', () => {
       expect(update.mock.calls[0][0].keepOneTimeLinks).toBe(true)
     })
   })
+
+  describe('storing a multi-line value', () => {
+    const LF_PROFILE = ['client', 'remote vpn.example.com 1194', '<ca>', 'MIIB', '</ca>', ''].join(
+      '\n',
+    )
+    const CRLF_PROFILE = LF_PROFILE.replace(/\n/g, '\r\n')
+
+    function mountCreating() {
+      return mount(CreatePasswordModal, {
+        props: { visible: true, editPassword: null, defaultGroupId: 'group-personal' },
+        global: {
+          plugins: [pinia],
+          provide: { [CONTAINER_KEY as symbol]: container },
+          stubs: { Dialog: DialogStub },
+        },
+      })
+    }
+
+    async function create(wrapper: ReturnType<typeof mountCreating>) {
+      const createLabel = t('common.create')
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text().trim() === createLabel)!
+        .trigger('click')
+      await flushPromises()
+    }
+
+    const paste = (text: string) => ({ clipboardData: { getData: () => text } })
+
+    it('offers a single-line field by default', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+
+      expect(wrapper.find('input#password-value').exists()).toBe(true)
+      expect(wrapper.find('textarea#password-value').exists()).toBe(false)
+    })
+
+    it('stores what is typed in the multi-line field with its line breaks', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      await wrapper.find('input#password-name').setValue('VPN Alice.ovpn')
+
+      await wrapper.find('input#password-multiline').setValue(true)
+      await wrapper.find('textarea#password-value').setValue(LF_PROFILE)
+      await create(wrapper)
+
+      expect(await repo.getDecryptedValue('pwd-new')).toBe(LF_PROFILE)
+    })
+
+    it('takes a multi-line paste as it is, instead of flattening it onto one line', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      await wrapper.find('input#password-name').setValue('VPN Alice.ovpn')
+
+      const input = wrapper.find('input#password-value')
+      await input.trigger('focus')
+      const event = paste(CRLF_PROFILE)
+      await input.trigger('paste', event)
+
+      // The field became a textarea: the value can no longer sit on one line.
+      expect(wrapper.find('input#password-value').exists()).toBe(false)
+      expect(wrapper.find('textarea#password-value').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="password-line-count"]').text()).toContain('5 lines')
+
+      await create(wrapper)
+      expect(await repo.getDecryptedValue('pwd-new')).toBe(CRLF_PROFILE)
+    })
+
+    it('takes a paste into the empty multi-line field as it is, CRLF included', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      await wrapper.find('input#password-name').setValue('VPN Alice.ovpn')
+      await wrapper.find('input#password-multiline').setValue(true)
+
+      await wrapper.find('textarea#password-value').trigger('paste', paste(CRLF_PROFILE))
+      await create(wrapper)
+
+      expect(await repo.getDecryptedValue('pwd-new')).toBe(CRLF_PROFILE)
+    })
+
+    it('leaves a single-line paste to the browser, final newline or not', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      const input = wrapper.find('input#password-value')
+      await input.trigger('focus')
+
+      const pasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+      Object.assign(pasteEvent, paste('copied-from-a-terminal\n'))
+      input.element.dispatchEvent(pasteEvent)
+      await flushPromises()
+
+      expect(pasteEvent.defaultPrevented).toBe(false)
+      expect(wrapper.find('textarea#password-value').exists()).toBe(false)
+    })
+
+    it('masks the multi-line value when the field is not focused, keeping its shape', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      await wrapper.find('input#password-multiline').setValue(true)
+      const textarea = wrapper.find('textarea#password-value')
+      await textarea.setValue('ab\ncde')
+
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('••\n•••')
+
+      await textarea.trigger('focus')
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('ab\ncde')
+    })
+
+    it('does not submit the form when Enter is pressed in the multi-line field', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      await wrapper.find('input#password-name').setValue('VPN Alice.ovpn')
+      await wrapper.find('input#password-multiline').setValue(true)
+      const textarea = wrapper.find('textarea#password-value')
+      await textarea.setValue('client')
+
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      textarea.element.dispatchEvent(enter)
+      await flushPromises()
+
+      // Enter must add a line: neither swallowed nor turned into a submit.
+      expect(enter.defaultPrevented).toBe(false)
+      expect(await repo.list()).toHaveLength(0)
+    })
+
+    it('cannot be switched back to one line while the value holds line breaks', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      await wrapper.find('input#password-multiline').setValue(true)
+      await wrapper.find('textarea#password-value').setValue(LF_PROFILE)
+
+      expect(wrapper.find('input#password-multiline').attributes('disabled')).toBeDefined()
+      expect((wrapper.find('input#password-multiline').element as HTMLInputElement).checked).toBe(
+        true,
+      )
+    })
+
+    it('still stores an ordinary password typed in the single-line field', async () => {
+      const wrapper = mountCreating()
+      await flushPromises()
+      await wrapper.find('input#password-name').setValue('Gmail')
+      await wrapper.find('input#password-value').setValue('super-secret')
+      await create(wrapper)
+
+      expect(await repo.getDecryptedValue('pwd-new')).toBe('super-secret')
+    })
+  })
 })

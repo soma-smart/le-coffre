@@ -11,6 +11,7 @@ import { useModelFromEntity } from '@/composables/useModelFromEntity'
 import { useGroupsStore } from '@/stores/groups'
 import { usePasswordsStore } from '@/stores/passwords'
 import { isSafeHttpUrl, normalizeExternalHttpUrl } from '@/utils/safeUrl'
+import { countLines } from '@/utils/secretFile'
 
 const visible = defineModel<boolean>('visible', { required: true })
 
@@ -58,6 +59,13 @@ const folderSuggestions = ref<string[]>([])
 const selectedGroupId = ref<string>('')
 const loading = ref(false)
 const passwordFieldFocused = ref(false)
+// A single-line input drops line breaks, which ruins a key, a certificate or a
+// VPN profile. The editor can ask for a textarea, and gets one anyway as soon
+// as the value holds a line break, so it can never be shown on one line.
+const multilineRequested = ref(false)
+const valueHasLineBreak = computed(() => /[\r\n]/.test(form.password))
+const isMultilineValue = computed(() => multilineRequested.value || valueHasLineBreak.value)
+const passwordLineCount = computed(() => countLines(form.password))
 // Live one-time links of the password being edited: a new secret revokes them
 // unless the editor chooses to keep them.
 const activeLinkCount = ref(0)
@@ -143,6 +151,12 @@ const displayedPassword = computed(() => {
   }
   return form.password ? '•'.repeat(form.password.length) : ''
 })
+
+// Same masking for the textarea, keeping the line breaks so the shape of the
+// value (and that nothing was flattened) stays visible while it is hidden.
+const displayedMultilinePassword = computed(() =>
+  passwordFieldFocused.value ? form.password : form.password.replace(/[^\r\n]/g, '•'),
+)
 
 // Initialize groups on mount
 onMounted(async () => {
@@ -271,6 +285,7 @@ const handleSubmit = async () => {
     }
 
     resetForm()
+    multilineRequested.value = false
     selectedGroupId.value = resolveDefaultGroupId()
   } catch (err: unknown) {
     const fallback = isEditMode.value
@@ -298,6 +313,7 @@ const handleSubmit = async () => {
 
 const handleCancel = () => {
   resetForm()
+  multilineRequested.value = false
   selectedGroupId.value = resolveDefaultGroupId()
   visible.value = false
 }
@@ -320,6 +336,38 @@ const handlePasswordInput = (event: Event) => {
   setTimeout(() => {
     target.setSelectionRange(cursorPosition, cursorPosition)
   }, 0)
+}
+
+const handleMultilinePasswordInput = (event: Event) => {
+  form.password = (event.target as HTMLTextAreaElement).value
+}
+
+// A final line break alone is the usual leftover of copying a password from a
+// terminal: that one keeps being dropped, as the single-line input always did.
+const spansSeveralLines = (text: string) => /[\r\n]/.test(text.replace(/[\r\n]+$/, ''))
+
+// The browser strips line breaks from text pasted into a single-line input,
+// silently. A multi-line paste is taken as it is instead — which switches the
+// field to the textarea.
+const handlePasswordPaste = (event: ClipboardEvent) => {
+  const text = event.clipboardData?.getData('text') ?? ''
+  if (!spansSeveralLines(text)) return
+  event.preventDefault()
+  const target = event.target as HTMLInputElement
+  const start = target.selectionStart ?? form.password.length
+  const end = target.selectionEnd ?? start
+  form.password = form.password.slice(0, start) + text + form.password.slice(end)
+}
+
+// A textarea rewrites every line ending to LF as text goes through it. Pasting
+// into an empty one is how a whole file gets stored, so that case keeps the
+// clipboard text untouched; later edits fall back to the browser's behaviour.
+const handleMultilinePasswordPaste = (event: ClipboardEvent) => {
+  if (form.password) return
+  const text = event.clipboardData?.getData('text') ?? ''
+  if (!text) return
+  event.preventDefault()
+  form.password = text
 }
 
 const handlePasswordFocus = () => {
@@ -409,10 +457,37 @@ const handlePasswordBlur = () => {
             isEditMode ? t('components.createPasswordModal.passwordLabelEditSuffix') : ''
           }}</label
         >
+        <!-- Enter adds a line here instead of submitting the form. -->
+        <Textarea
+          v-if="isMultilineValue"
+          id="password-value"
+          :value="displayedMultilinePassword"
+          @input="handleMultilinePasswordInput"
+          @paste="handleMultilinePasswordPaste"
+          @focus="handlePasswordFocus"
+          @blur="handlePasswordBlur"
+          @keydown.enter.stop
+          rows="6"
+          wrap="off"
+          :placeholder="t('components.createPasswordModal.passwordPlaceholderMultiline')"
+          :disabled="loading"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          name="stored-password-value"
+          data-protonpass-ignore="true"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          class="font-mono text-xs"
+          fluid
+        />
         <InputText
+          v-else
           id="password-value"
           :value="displayedPassword"
           @input="handlePasswordInput"
+          @paste="handlePasswordPaste"
           @focus="handlePasswordFocus"
           @blur="handlePasswordBlur"
           type="text"
@@ -433,6 +508,27 @@ const handlePasswordBlur = () => {
           class="font-mono"
           fluid
         />
+        <div class="flex items-center gap-2">
+          <Checkbox
+            :modelValue="isMultilineValue"
+            @update:modelValue="multilineRequested = $event"
+            inputId="password-multiline"
+            binary
+            :disabled="loading || valueHasLineBreak"
+          />
+          <label for="password-multiline" class="text-sm">{{
+            t('components.createPasswordModal.multilineToggle')
+          }}</label>
+        </div>
+        <small v-if="valueHasLineBreak" class="text-muted-color" data-testid="password-line-count">
+          {{
+            t(
+              'components.createPasswordModal.multilineCount',
+              { count: passwordLineCount },
+              passwordLineCount,
+            )
+          }}
+        </small>
       </div>
 
       <div
