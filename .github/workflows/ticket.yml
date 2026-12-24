@@ -11,9 +11,7 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# No `concurrency`: a cancelled run would leave a non-green check on a bot's pull request.
 
 jobs:
   ticket:
