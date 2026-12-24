@@ -1,0 +1,41 @@
+# A pull request names its internal ticket (`SOMA-n` in the title or the branch, where our tracker
+# reads it to link both), or carries the `sans-ticket` ("no ticket") label.
+# Skipped for bots, and for forks: outside contributors have no internal ticket.
+name: Ticket
+
+on:
+  pull_request:
+    # `edited` and `labeled`: fixing the title or adding the label is enough, no push needed.
+    # `synchronize`: the result is attached to the head commit.
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+
+permissions: {}
+
+# No `concurrency`: a cancelled run would leave a non-green check on a bot's pull request.
+
+jobs:
+  ticket:
+    name: Ticket key
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Look for a SOMA-n key or the sans-ticket label
+        # Title and branch go through the environment: their author writes them, never the script.
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+          NO_TICKET: ${{ contains(github.event.pull_request.labels.*.name, 'sans-ticket') }}
+        run: |
+          shopt -s nocasematch
+          pattern='(^|[^[:alnum:]])SOMA-[0-9]+'
+          if [[ "$TITLE" =~ $pattern || "$BRANCH" =~ $pattern ]]; then
+            echo "Ticket found."
+          elif [ "$NO_TICKET" = true ]; then
+            echo "Labelled sans-ticket."
+          else
+            echo "::error title=Ticket key::Add the ticket key to the pull request title, e.g. \"... (SOMA-123)\", or the sans-ticket label if no ticket covers it."
+            exit 1
+          fi
