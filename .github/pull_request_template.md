@@ -1,5 +1,7 @@
 # Pull Request Title
 
+<!-- SOMA team: put the ticket key in the title, e.g. "Fix the export (SOMA-123)", or add the `sans-ticket` label if there is none. Outside contributors can ignore this. -->
+
 ## Description
 <!-- Provide a brief description of the changes introduced by this pull request. -->
 
